@@ -53,6 +53,52 @@ describe('m3u8stream', () => {
       });
     });
 
+    it('Emits segment event with discontinuity when playlist contains EXT-X-DISCONTINUITY', (done) => {
+      let scope = nock('http://media.example.com')
+        .get('/playlist.m3u8')
+        .reply(
+          200,
+          [
+            '#EXTM3U',
+            '#EXTINF:2,',
+            'first.ts',
+            '#EXT-X-DISCONTINUITY',
+            '#EXTINF:2,',
+            'second.ts',
+            '#EXT-X-ENDLIST',
+          ].join('\n'),
+        )
+        .get('/first.ts')
+        .reply(200, 'one')
+        .get('/second.ts')
+        .reply(200, 'two');
+      let stream = m3u8stream('http://media.example.com/playlist.m3u8');
+      let segments: m3u8stream.Segment[] = [];
+      stream.on('segment', (segment) => segments.push(segment));
+      concat(stream, (err, body) => {
+        assert.ifError(err);
+        scope.done();
+        assert.equal(body, 'onetwo');
+        assert.deepEqual(segments, [
+          {
+            num: 1,
+            size: 3,
+            duration: 2000,
+            url: 'first.ts',
+          },
+          {
+            num: 2,
+            size: 3,
+            duration: 2000,
+            url: 'second.ts',
+            discontinuity: true,
+            discontinuitySequence: 1,
+          },
+        ]);
+        done();
+      });
+    });
+
     it('Concatenates relative segments into stream', (done) => {
       let scope = nock('http://media.example.com')
         .get('/playlist.m3u8')
@@ -133,7 +179,7 @@ describe('m3u8stream', () => {
       });
     });
 
-    it('Tracks segment download progress', (done) => {
+    it('Tracks segment download progress and emits segment events', (done) => {
       let scope = nock('http://media.example.com')
         .get('/playlist.m3u8')
         .replyWithFile(200, path.resolve(__dirname, 'playlists/simple.m3u8'))
@@ -144,45 +190,38 @@ describe('m3u8stream', () => {
         .get('/third.ts')
         .reply(200, 'three');
       let stream = m3u8stream('http://media.example.com/playlist.m3u8');
-      let progress: [m3u8stream.Progress, number, number][] = [];
-      stream.on('progress', (segment, total, downloaded) => {
-        progress.push([segment, total, downloaded]);
-      });
+      let progressList: m3u8stream.Progress[] = [];
+      let segmentList: m3u8stream.Segment[] = [];
+      stream.on('progress', (p) => progressList.push(p));
+      stream.on('segment', (s) => segmentList.push(s));
       concat(stream, (err, body) => {
         assert.ifError(err);
         scope.done();
         assert.equal(body, 'onetwothree');
-        assert.deepEqual(progress, [
-          [
-            {
-              duration: 9009,
-              num: 1,
-              size: 3,
-              url: 'http://media.example.com/first.ts',
-            },
-            3,
-            3,
-          ],
-          [
-            {
-              duration: 9009,
-              num: 2,
-              size: 3,
-              url: 'http://media.example.com/second.ts',
-            },
-            3,
-            6,
-          ],
-          [
-            {
-              duration: 3003,
-              num: 3,
-              size: 5,
-              url: 'http://media.example.com/third.ts',
-            },
-            3,
-            11,
-          ],
+        assert.deepEqual(progressList, [
+          { segmentNum: 1, totalSegments: 3, downloadedBytes: 3 },
+          { segmentNum: 2, totalSegments: 3, downloadedBytes: 6 },
+          { segmentNum: 3, totalSegments: 3, downloadedBytes: 11 },
+        ]);
+        assert.deepEqual(segmentList, [
+          {
+            num: 1,
+            size: 3,
+            duration: 9009,
+            url: 'http://media.example.com/first.ts',
+          },
+          {
+            num: 2,
+            size: 3,
+            duration: 9009,
+            url: 'http://media.example.com/second.ts',
+          },
+          {
+            num: 3,
+            size: 5,
+            duration: 3003,
+            url: 'http://media.example.com/third.ts',
+          },
         ]);
         done();
       });
@@ -1383,8 +1422,8 @@ describe('m3u8stream', () => {
           let stream = m3u8stream('https://priv.example.com/playlist.m3u8', {
             chunkReadahead: 1,
           });
-          stream.on('progress', ({ num }) => {
-            if (num === 5) {
+          stream.on('progress', ({ segmentNum }) => {
+            if (segmentNum === 5) {
               stream.end();
             }
           });
@@ -1422,8 +1461,8 @@ describe('m3u8stream', () => {
           stream.on('data', (chunk: string) => {
             body += chunk;
           });
-          stream.on('progress', ({ num }) => {
-            if (num === 1) {
+          stream.on('progress', ({ segmentNum }) => {
+            if (segmentNum === 1) {
               stream.destroy();
             }
           });
@@ -1729,8 +1768,8 @@ describe('m3u8stream', () => {
         .get('/main.mp4')
         .reply(200, replyWithRange);
       let stream = m3u8stream('https://somethingsomething.fyi/playlist.m3u8');
-      let segments: m3u8stream.Progress[] = [];
-      stream.on('progress', (segment) => segments.push(segment));
+      let segments: m3u8stream.Segment[] = [];
+      stream.on('segment', (segment) => segments.push(segment));
       concat(stream, (err, body) => {
         assert.ifError(err);
         scope.done();
@@ -2264,7 +2303,7 @@ describe('m3u8stream', () => {
         chunkReadahead: 1,
       });
       stream.on('progress', (p) => {
-        if (p.num === 1) {
+        if (p.segmentNum === 1) {
           now += 120 * 1000;
         }
       });

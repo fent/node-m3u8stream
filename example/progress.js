@@ -11,12 +11,12 @@ if (!playlist) {
 } else {
   const stream = m3u8stream(playlist);
   stream.pipe(fs.createWriteStream('media.mp4'));
-  stream.on('progress', (segment, totalSegments, downloaded) => {
+  stream.on('progress', ({ segmentNum, totalSegments, downloadedBytes }) => {
     readline.cursorTo(process.stdout, 0);
     process.stdout.write(
-      `${segment.num} of ${totalSegments} segments ` +
-        `(${((segment.num / totalSegments) * 100).toFixed(2)}%) ` +
-        `${(downloaded / 1024 / 1024).toFixed(2)}MB downloaded`,
+      `${segmentNum} of ${totalSegments} segments ` +
+        `(${((segmentNum / totalSegments) * 100).toFixed(2)}%) ` +
+        `${(downloadedBytes / 1024 / 1024).toFixed(2)}MB downloaded`,
     );
   });
 }

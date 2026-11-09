@@ -33,21 +33,24 @@ namespace m3u8stream {
   export type Media = ParserMedia;
 
   export interface Progress {
+    segmentNum: number;
+    totalSegments: number;
+    downloadedBytes: number;
+  }
+
+  export interface Segment {
     num: number;
     size: number;
     duration: number;
     url: string;
+    discontinuity?: boolean;
+    discontinuitySequence?: number;
   }
+
   export interface Stream extends PassThrough {
     end: () => this;
-    on(
-      event: 'progress',
-      listener: (
-        progress: Progress,
-        totalSegments: number,
-        downloadedBytes: number,
-      ) => void,
-    ): this;
+    on(event: 'progress', listener: (progress: Progress) => void): this;
+    on(event: 'segment', listener: (segment: Segment) => void): this;
     on(event: 'media', listener: (media: Media) => void): this;
     on(event: string | symbol, listener: (...args: any) => void): this;
   }
@@ -196,17 +199,24 @@ let m3u8stream = ((
 
       streamQueue.push(segmentStream, (_, size) => {
         downloaded += +size;
-        stream.emit(
-          'progress',
-          {
-            num: ++segmentNumber,
-            size: size,
-            duration: segment.duration,
-            url: segment.url,
-          },
-          requestQueue.total,
-          downloaded,
-        );
+        const segmentItem: m3u8stream.Segment = {
+          num: ++segmentNumber,
+          size: size,
+          duration: segment.duration,
+          url: segment.url,
+        };
+        if (segment.discontinuity) {
+          segmentItem.discontinuity = true;
+        }
+        if (isSet(segment.discontinuitySequence)) {
+          segmentItem.discontinuitySequence = segment.discontinuitySequence;
+        }
+        stream.emit('segment', segmentItem);
+        stream.emit('progress', {
+          segmentNum: segmentItem.num,
+          totalSegments: requestQueue.total,
+          downloadedBytes: downloaded,
+        });
         callback(null);
       });
 

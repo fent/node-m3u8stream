@@ -110,21 +110,58 @@ interface ResolvedSelection {
   media?: ParserMedia;
 }
 
+type ParserType = 'm3u8' | 'dash-mpd';
+
+const isMpdURL = (url: string): boolean => /\.mpd(?:[?#]|$)/i.test(url);
+
+const detectFromContentType = (
+  contentType?: string,
+): ParserType | undefined => {
+  if (!contentType) {
+    return undefined;
+  }
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  if (type === 'application/dash+xml') {
+    return 'dash-mpd';
+  }
+  if (/(?:mpegurl|m3u8)/.test(type)) {
+    return 'm3u8';
+  }
+  return undefined;
+};
+
+const detectFromContent = (content: string): ParserType | undefined => {
+  const head = content.replace(/^\uFEFF/, '').trimStart();
+  if (/^#EXTM3U/i.test(head)) {
+    return 'm3u8';
+  }
+  if (/<MPD[\s>]/i.test(head.slice(0, 4096))) {
+    return 'dash-mpd';
+  }
+  return undefined;
+};
+
 const detectParserType = (
   url: string,
-  parser?: m3u8stream.InspectOptions['parser'],
-): string => parser || (/\.mpd$/.test(url) ? 'dash-mpd' : 'm3u8');
+  content: string,
+  explicit?: ParserType,
+  contentType?: string,
+): ParserType =>
+  explicit ||
+  detectFromContent(content) ||
+  detectFromContentType(contentType) ||
+  (isMpdURL(url) ? 'dash-mpd' : 'm3u8');
 
 const inspect = (
   playlistURL: string,
   options: m3u8stream.InspectOptions = {},
 ): Promise<m3u8stream.PlaylistInfo> =>
   new Promise((resolve, reject) => {
-    const parserType = detectParserType(playlistURL, options.parser);
-    if (!supportedParsers[parserType as keyof typeof supportedParsers]) {
-      throw TypeError(`parser '${parserType}' not supported`);
+    if (options.parser && !supportedParsers[options.parser]) {
+      throw TypeError(`parser '${options.parser}' not supported`);
     }
     let finalURL = playlistURL;
+    let contentType: string | undefined;
     let settled = false;
     const fail = (err: Error): void => {
       if (!settled) {
@@ -136,11 +173,20 @@ const inspect = (
     request.on('redirect', (redirectURL: string) => {
       finalURL = redirectURL;
     });
+    request.on('response', (response: { headers: Record<string, string> }) => {
+      contentType = response.headers['content-type'];
+    });
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('error', fail);
     request.on('end', () => {
       const xml = Buffer.concat(chunks).toString('utf8');
+      const parserType = detectParserType(
+        finalURL,
+        xml,
+        options.parser,
+        contentType,
+      );
       try {
         if (parserType === 'dash-mpd') {
           const variants = DashMPDParser.parseVariants(xml);
@@ -182,12 +228,10 @@ let m3u8stream = ((
   // 20 seconds.
   const liveBuffer = options.liveBuffer || 20000;
   const requestOptions = options.requestOptions;
-  const parserType = detectParserType(playlistURL, options.parser);
-  const Parser = supportedParsers[parserType as 'm3u8' | 'dash-mpd'];
-  if (!Parser) {
+  if (options.parser && !supportedParsers[options.parser]) {
     throw TypeError(`parser '${options.parser}' not supported`);
   }
-  const isDash = parserType === 'dash-mpd';
+  let isDash = false;
   let selectionEvaluated = false;
   let selectionResult: ResolvedSelection | null = null;
 
@@ -425,189 +469,215 @@ let m3u8stream = ((
 
   const refreshPlaylist = (): void => {
     lastRefresh = Date.now();
-    currPlaylist = miniget(playlistURL, requestOptions);
-    currPlaylist.on('error', onError);
-    currPlaylist.on('redirect', (redirectURL: string) => {
+    const request = miniget(playlistURL, requestOptions);
+    currPlaylist = request;
+    let contentType: string | undefined;
+    request.on('error', onError);
+    request.on('redirect', (redirectURL: string) => {
       playlistURL = new URL(redirectURL, playlistURL).toString();
     });
-    forwardEvents(currPlaylist);
-    const parser = currPlaylist.pipe(
-      isDash
-        ? new DashMPDParser(
-            undefined,
-            options.select === undefined ? undefined : dashSelector,
-          )
-        : new m3u8Parser(),
-    );
-    parser.on('error', onError);
-    parser.on('starttime', (a: number) => {
-      if (starttime) {
-        return;
-      }
-      starttime = a;
+    request.on('response', (response: { headers: Record<string, string> }) => {
+      contentType = response.headers['content-type'];
+    });
+    forwardEvents(request);
+    const startParser = (
+      parserType: ParserType,
+      playlistText: string,
+    ): void => {
+      isDash = parserType === 'dash-mpd';
+      const parser =
+        parserType === 'dash-mpd'
+          ? new DashMPDParser(
+              undefined,
+              options.select === undefined ? undefined : dashSelector,
+            )
+          : new m3u8Parser();
+      parser.on('error', onError);
+      parser.on('starttime', (a: number) => {
+        if (starttime) {
+          return;
+        }
+        starttime = a;
 
-      if (isSet(durationMs) && !isSet(options.begin)) {
-        begin += starttime;
-        end += starttime;
-      }
-      if (isRelativeTime(options.begin) && begin >= 0) {
-        begin += starttime;
-        if (isSet(options.duration)) {
+        if (isSet(durationMs) && !isSet(options.begin)) {
+          begin += starttime;
           end += starttime;
         }
-      }
-      if (isRelativeTime(options.end)) {
-        end += starttime;
-      }
-      if (!isLive && begin >= end) {
-        onError(new RangeError('Option `begin` must be before `end`'));
-      }
-    });
-    parser.on('endlist', () => {
-      noMoreItems = true;
-    });
-    parser.on('targetduration', (ms: number) => {
-      targetDuration = ms;
-    });
-    const variants: m3u8stream.Variant[] = [];
-    parser.on('variant', (variant: m3u8stream.Variant) => {
-      variants.push(variant);
-    });
-    const mediaOptions: m3u8stream.Media[] = [];
-    parser.on('media', (media: m3u8stream.Media) => {
-      mediaOptions.push(media);
-    });
-
-    let addedItems: any[] = [];
-    const addItem = (item: TimedItem): void => {
-      if (item.init) {
-        const initKey = itemKey(item.url, item.range);
-        if (initKey === lastInit) {
-          return;
+        if (isRelativeTime(options.begin) && begin >= 0) {
+          begin += starttime;
+          if (isSet(options.duration)) {
+            end += starttime;
+          }
         }
-        lastInit = initKey;
-      } else if (isDash) {
-        const key = `${itemKey(item.url, item.range)}@${item.seq}`;
-        if (seenDashItems.has(key)) {
-          return;
+        if (isRelativeTime(options.end)) {
+          end += starttime;
         }
-        seenDashItems.add(key);
-        if (seenDashItems.size > maxSeenDashItems) {
-          evictOldestSeen();
+        if (!isLive && begin >= end) {
+          onError(new RangeError('Option `begin` must be before `end`'));
         }
-      } else {
-        if (item.seq <= lastSeq) {
-          return;
-        }
-        lastSeq = item.seq;
-      }
-      if (isLive && isSet(durationMs) && end === Infinity) {
-        end = item.time + durationMs;
-      }
-      if (item.time >= end) {
+      });
+      parser.on('endlist', () => {
         noMoreItems = true;
-        return;
-      }
-      begin = item.time;
-      requestQueue.push(item, onQueuedEnd);
-      addedItems.push(item);
-    };
+      });
+      parser.on('targetduration', (ms: number) => {
+        targetDuration = ms;
+      });
+      const variants: m3u8stream.Variant[] = [];
+      parser.on('variant', (variant: m3u8stream.Variant) => {
+        variants.push(variant);
+      });
+      const mediaOptions: m3u8stream.Media[] = [];
+      parser.on('media', (media: m3u8stream.Media) => {
+        mediaOptions.push(media);
+      });
 
-    let tailedItems: TimedItem[] = [],
-      tailedItemsDuration = 0;
-    parser.on('item', (item: Item) => {
-      let timedItem = { time: starttime, ...item };
-      if (timedItem.time >= end) {
-        noMoreItems = true;
-        return;
-      }
-      if (begin <= timedItem.time) {
-        addItem(timedItem);
-      } else {
-        tailedItems.push(timedItem);
-        tailedItemsDuration += timedItem.duration;
-        // Only keep the last `liveBuffer` of items.
-        while (
-          tailedItems.length > 1 &&
-          tailedItemsDuration - tailedItems[0].duration > liveBuffer
-        ) {
-          const lastItem = tailedItems.shift() as TimedItem;
-          tailedItemsDuration -= lastItem.duration;
-        }
-      }
-      starttime += timedItem.duration;
-      lastDuration = timedItem.duration || lastDuration;
-    });
-
-    parser.on('end', () => {
-      currPlaylist = null;
-      if (!masterEmitted && (variants.length || mediaOptions.length)) {
-        masterEmitted = true;
-        const resolved = resolveChoices(variants, mediaOptions, playlistURL);
-        stream.emit('variants', resolved.variants);
-        stream.emit('media', resolved.media);
-      }
-      // This is a master playlist, follow the chosen variant or rendition.
-      if (!isDash && (variants.length || mediaOptions.length)) {
-        if (isSet(options.select)) {
-          let resolved: ResolvedSelection | null;
-          try {
-            resolved = evaluateSelection(variants, mediaOptions);
-          } catch (err) {
-            onError(err as Error);
+      let addedItems: any[] = [];
+      const addItem = (item: TimedItem): void => {
+        if (item.init) {
+          const initKey = itemKey(item.url, item.range);
+          if (initKey === lastInit) {
             return;
           }
-          if (!resolved) {
-            noMoreItems = true;
-            stream.end();
+          lastInit = initKey;
+        } else if (isDash) {
+          const key = `${itemKey(item.url, item.range)}@${item.seq}`;
+          if (seenDashItems.has(key)) {
             return;
           }
-          if (resolved.media) {
-            if (!resolved.media.uri) {
-              onError(new Error('Selected rendition has no URI'));
+          seenDashItems.add(key);
+          if (seenDashItems.size > maxSeenDashItems) {
+            evictOldestSeen();
+          }
+        } else {
+          if (item.seq <= lastSeq) {
+            return;
+          }
+          lastSeq = item.seq;
+        }
+        if (isLive && isSet(durationMs) && end === Infinity) {
+          end = item.time + durationMs;
+        }
+        if (item.time >= end) {
+          noMoreItems = true;
+          return;
+        }
+        begin = item.time;
+        requestQueue.push(item, onQueuedEnd);
+        addedItems.push(item);
+      };
+
+      let tailedItems: TimedItem[] = [],
+        tailedItemsDuration = 0;
+      parser.on('item', (item: Item) => {
+        let timedItem = { time: starttime, ...item };
+        if (timedItem.time >= end) {
+          noMoreItems = true;
+          return;
+        }
+        if (begin <= timedItem.time) {
+          addItem(timedItem);
+        } else {
+          tailedItems.push(timedItem);
+          tailedItemsDuration += timedItem.duration;
+          // Only keep the last `liveBuffer` of items.
+          while (
+            tailedItems.length > 1 &&
+            tailedItemsDuration - tailedItems[0].duration > liveBuffer
+          ) {
+            const lastItem = tailedItems.shift() as TimedItem;
+            tailedItemsDuration -= lastItem.duration;
+          }
+        }
+        starttime += timedItem.duration;
+        lastDuration = timedItem.duration || lastDuration;
+      });
+
+      parser.on('end', () => {
+        currPlaylist = null;
+        if (!masterEmitted && (variants.length || mediaOptions.length)) {
+          masterEmitted = true;
+          const resolved = resolveChoices(variants, mediaOptions, playlistURL);
+          stream.emit('variants', resolved.variants);
+          stream.emit('media', resolved.media);
+        }
+        // This is a master playlist, follow the chosen variant or rendition.
+        if (!isDash && (variants.length || mediaOptions.length)) {
+          if (isSet(options.select)) {
+            let resolved: ResolvedSelection | null;
+            try {
+              resolved = evaluateSelection(variants, mediaOptions);
+            } catch (err) {
+              onError(err as Error);
               return;
             }
-            playlistURL = new URL(resolved.media.uri, playlistURL).toString();
-            refreshPlaylist();
-            return;
-          }
-          if (resolved.variant) {
+            if (!resolved) {
+              noMoreItems = true;
+              stream.end();
+              return;
+            }
+            if (resolved.media) {
+              if (!resolved.media.uri) {
+                onError(new Error('Selected rendition has no URI'));
+                return;
+              }
+              playlistURL = new URL(resolved.media.uri, playlistURL).toString();
+              refreshPlaylist();
+              return;
+            }
+            if (resolved.variant) {
+              playlistURL = new URL(
+                resolved.variant.url as string,
+                playlistURL,
+              ).toString();
+              refreshPlaylist();
+              return;
+            }
+          } else if (variants.length) {
+            const variant = selectVariant(variants)!;
             playlistURL = new URL(
-              resolved.variant.url as string,
+              variant.url as string,
               playlistURL,
             ).toString();
             refreshPlaylist();
             return;
           }
-        } else if (variants.length) {
-          const variant = selectVariant(variants)!;
-          playlistURL = new URL(variant.url as string, playlistURL).toString();
-          refreshPlaylist();
-          return;
         }
-      }
 
-      // If we are too ahead of the stream, make sure to get the
-      // latest available items with a small buffer.
-      if (!addedItems.length && tailedItems.length) {
-        tailedItems.forEach((item) => {
-          addItem(item);
-        });
-      }
+        // If we are too ahead of the stream, make sure to get the
+        // latest available items with a small buffer.
+        if (!addedItems.length && tailedItems.length) {
+          tailedItems.forEach((item) => {
+            addItem(item);
+          });
+        }
 
-      // Refresh the playlist when remaining segments get low.
-      refreshThreshold = Math.max(1, Math.ceil(addedItems.length * 0.01));
+        // Refresh the playlist when remaining segments get low.
+        refreshThreshold = Math.max(1, Math.ceil(addedItems.length * 0.01));
 
-      // Reload after the target duration, or half of it if nothing new came
-      // in (RFC 8216 6.3.4). DASH has no target duration, so the last
-      // segment's stands in.
-      minRefreshTime = Math.max(
-        250,
-        (targetDuration || lastDuration) / (addedItems.length ? 1 : 2),
+        // Reload after the target duration, or half of it if nothing new came
+        // in (RFC 8216 6.3.4). DASH has no target duration, so the last
+        // segment's stands in.
+        minRefreshTime = Math.max(
+          250,
+          (targetDuration || lastDuration) / (addedItems.length ? 1 : 2),
+        );
+
+        fetchingPlaylist = false;
+        onQueuedEnd(null);
+      });
+      parser.end(playlistText);
+    };
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const playlistText = Buffer.concat(chunks).toString('utf8');
+      const parserType = detectParserType(
+        playlistURL,
+        playlistText,
+        options.parser,
+        contentType,
       );
-
-      fetchingPlaylist = false;
-      onQueuedEnd(null);
+      startParser(parserType, playlistText);
     });
   };
   refreshPlaylist();

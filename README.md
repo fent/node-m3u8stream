@@ -56,7 +56,7 @@ Creates a readable stream of binary media data. `options` can have the following
 - `chunkReadahead` - How many chunks to preload ahead. Default is `3`.
 - `highWaterMark` - How much of the download to buffer into the stream. See [node's docs](https://nodejs.org/api/stream.html#stream_constructor_new_stream_writable_options) for more.
 - `requestOptions` - Any options you want to pass to [miniget](https://github.com/fent/node-miniget), such as `headers`.
-- `parser` - Either "m3u8" or "dash-mpd". Defaults to guessing based on the playlist url ending in `.m3u8` or `.mpd`.
+- `parser` - Override parser detection with "m3u8" or "dash-mpd". Otherwise detection uses the playlist content, Content-Type, and URL extension.
 - `select` - For playlists containing multiple media options (HLS master playlists and DASH MPD manifests). If not given, the first video stream is picked when available, otherwise the first stream. Can be:
   - Quality keywords: `'highest'` / `'best'` or `'lowest'` / `'worst'` (bandwidth-based).
   - Resolution shorthand: e.g. `'1080p'`, `'720p'`, `'1920x1080'`.
@@ -82,7 +82,7 @@ Media fields where available: `type`, `groupId`, `name`, `uri`, `language`, `def
 Options:
 
 - `requestOptions` - Any options you want to pass to [miniget](https://github.com/fent/node-miniget), such as `headers`.
-- `parser` - Either "m3u8" or "dash-mpd". Defaults to guessing from the playlist url.
+- `parser` - Override parser detection with "m3u8" or "dash-mpd".
 
 The returned objects can be passed back through `select`:
 

@@ -1758,6 +1758,127 @@ describe('m3u8stream', () => {
       assert.deepEqual(info.media, []);
     });
 
+    it('Detects DASH from content without an extension', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/manifest?token=1')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/multi-representation.mpd'),
+        );
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/manifest?token=1',
+      );
+      scope.done();
+      assert.deepEqual(
+        info.variants.map((variant) => variant.id),
+        ['139', '140', '133', '134'],
+      );
+    });
+
+    it('Detects HLS from content without an extension', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/manifest')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/master-named.m3u8'),
+        );
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/manifest',
+      );
+      scope.done();
+      assert.equal(info.variants.length, 3);
+      assert.equal(info.media.length, 1);
+    });
+
+    it('Prefers content over a misleading URL extension', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/manifest.m3u8')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/multi-representation.mpd'),
+        );
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/manifest.m3u8',
+      );
+      scope.done();
+      assert.deepEqual(
+        info.variants.map((variant) => variant.id),
+        ['139', '140', '133', '134'],
+      );
+    });
+
+    it('Lets the parser option override content detection', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/manifest.m3u8')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/multi-representation.mpd'),
+        );
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/manifest.m3u8',
+        { parser: 'm3u8' },
+      );
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
+    it('Uses Content-Type when the body is inconclusive', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/unknown')
+        .reply(200, 'not a playlist', {
+          'Content-Type': 'application/dash+xml',
+        });
+      const info = await m3u8stream.inspect('https://videohost.com/unknown');
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
+    it('Recognizes HLS Content-Type when the body is inconclusive', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/unknown-hls')
+        .reply(200, 'not a playlist', {
+          'Content-Type': 'application/vnd.apple.mpegurl',
+        });
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/unknown-hls',
+      );
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
+    it('Falls back to the URL extension when the body is inconclusive', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/unknown.mpd')
+        .reply(200, 'not a playlist');
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/unknown.mpd',
+      );
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
+    it('Ignores unrecognized Content-Type values', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/unknown.mpd')
+        .reply(200, 'not a playlist', {
+          'Content-Type': 'application/octet-stream',
+        });
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/unknown.mpd',
+      );
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
+    it('Defaults to HLS when nothing identifies the playlist', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/unknown')
+        .reply(200, 'not a playlist');
+      const info = await m3u8stream.inspect('http://media.example.com/unknown');
+      scope.done();
+      assert.deepEqual(info, { variants: [], media: [] });
+    });
+
     it('Returns no options for a media playlist', async () => {
       const scope = nock('http://media.example.com')
         .get('/playlist.m3u8')
@@ -1841,6 +1962,18 @@ describe('m3u8stream', () => {
           }),
         /parser 'bogus' not supported/,
       );
+    });
+
+    it('Detects DASH from URLs with query strings', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd?token=1')
+        .replyWithFile(200, path.resolve(__dirname, 'playlists/simple.mpd'));
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/playlist.mpd?token=1',
+      );
+      scope.done();
+      assert.equal(info.variants.length, 1);
+      assert.deepEqual(info.media, []);
     });
   });
 
@@ -2167,6 +2300,32 @@ describe('m3u8stream', () => {
         concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
       });
       assert.equal(body, '');
+      scope.done();
+    });
+
+    it('Streams an extensionless DASH playlist by content', async () => {
+      const mpdXml = `<?xml version="1.0"?>
+<MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period duration="PT2S">
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="v">
+        <SegmentTemplate timescale="1000" duration="1000" media="seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+      const scope = nock('https://videohost.com')
+        .get('/manifest')
+        .reply(200, mpdXml)
+        .get('/seg-1.m4s')
+        .reply(200, 'a')
+        .get('/seg-2.m4s')
+        .reply(200, 'b');
+      const stream = m3u8stream('https://videohost.com/manifest');
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, 'ab');
       scope.done();
     });
 

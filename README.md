@@ -22,7 +22,7 @@ m3u8stream('http://somesite.com/link/to/the/playlist.m3u8').pipe(
 
 # Tested streams
 
-Compatibility is checked against these public streams. They are third-party resources and may change or disappear.
+Compatibility is checked against these public streams. They are third-party resources and may change or disappear. Run `npm run test:smoke` to verify them; the smoke suite requires network access and is not part of the default test run.
 
 | Type                       | Covers                                                                 | Stream                                                                                                                        | Notes                                                                               |
 | -------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |

@@ -29,7 +29,8 @@
     "lint:fix": "eslint --fix ./src ./test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:package": "mocha --require ts-node/register test/export-test.ts"
+    "test:package": "mocha --require ts-node/register test/export-test.ts",
+    "test:smoke": "mocha --require ts-node/register --exit --timeout 30000 test/smoke.ts"
   },
   "dependencies": {
     "miniget": "^4.2.6",

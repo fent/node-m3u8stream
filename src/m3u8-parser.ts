@@ -1,5 +1,5 @@
 import { Writable } from 'stream';
-import { Parser, KeyInfo } from './parser';
+import { Parser, KeyInfo, Item, Media } from './parser';
 
 const X_KEY_METHODS = ['NONE', 'AES-128', 'SAMPLE-AES'];
 
@@ -219,10 +219,10 @@ export default class m3u8Parser extends Writable implements Parser {
             uri: attrs.URI,
             iv: attrs.IV,
             keyformat: attrs.KEYFORMAT,
-            ...(attrs.KEYFORMATVERSIONS
-              ? { keyformatversions: attrs.KEYFORMATVERSIONS }
-              : {}),
           };
+          if (attrs.KEYFORMATVERSIONS) {
+            this._currentKey.keyformatversions = attrs.KEYFORMATVERSIONS;
+          }
           break;
         }
         case 'EXT-X-MAP': {
@@ -325,18 +325,19 @@ export default class m3u8Parser extends Writable implements Parser {
             );
             return;
           }
-          this.emit('media', {
-            type: type as 'AUDIO' | 'VIDEO' | 'SUBTITLES' | 'CLOSED-CAPTIONS',
+          const media: Media = {
+            type: type as Media['type'],
             groupId: attrs['GROUP-ID'],
             name: attrs.NAME,
             uri: attrs.URI,
             language: attrs.LANGUAGE,
-            ...(attrs.DEFAULT === 'YES' ? { default: true } : {}),
-            ...(attrs.AUTOSELECT === 'YES' ? { autoselect: true } : {}),
-            ...(attrs.FORCED === 'YES' ? { forced: true } : {}),
             channels: attrs.CHANNELS,
             characteristics: attrs.CHARACTERISTICS,
-          });
+          };
+          if (attrs.DEFAULT === 'YES') media.default = true;
+          if (attrs.AUTOSELECT === 'YES') media.autoselect = true;
+          if (attrs.FORCED === 'YES') media.forced = true;
+          this.emit('media', media);
           break;
         }
       }
@@ -380,17 +381,20 @@ export default class m3u8Parser extends Writable implements Parser {
       if (!this._canUseKey()) {
         return;
       }
-      this.emit('item', {
+      const item: Item = {
         url: line.trim(),
         seq: this._seq++,
         duration: this._nextItemDuration || 0,
         range: this._nextItemRange ?? undefined,
         key: this._currentKey ?? undefined,
-        ...(this._nextItemDiscontinuity ? { discontinuity: true } : {}),
-        ...(this._hasDiscontinuity
-          ? { discontinuitySequence: this._discontinuitySeq }
-          : {}),
-      });
+      };
+      if (this._nextItemDiscontinuity) {
+        item.discontinuity = true;
+      }
+      if (this._hasDiscontinuity) {
+        item.discontinuitySequence = this._discontinuitySeq;
+      }
+      this.emit('item', item);
       this._nextItemDuration = null;
       this._nextItemRange = null;
       this._nextItemDiscontinuity = false;

@@ -1,7 +1,14 @@
 import { Writable } from 'stream';
 import sax from 'sax';
 import { durationStr } from './parse-time';
-import { Parser, Variant, VariantFilter, isSet, selectVariant } from './parser';
+import {
+  Item,
+  Parser,
+  Variant,
+  VariantFilter,
+  isSet,
+  selectVariant,
+} from './parser';
 
 type ByteRange = { start: number; end: number };
 type Initialization = { sourceURL?: string; range?: ByteRange };
@@ -537,13 +544,16 @@ export default class DashMPDParser extends Writable implements Parser {
       if (!templateInitialization && !initialization) {
         return;
       }
-      this.emit('item', {
+      const item: Item = {
         url,
         seq,
         init: true,
         duration: 0,
-        ...(initialization?.range ? { range: initialization.range } : {}),
-      });
+      };
+      if (initialization?.range) {
+        item.range = initialization.range;
+      }
+      this.emit('item', item);
     };
 
     const emitSegments = (level: number): void => {
@@ -609,12 +619,15 @@ export default class DashMPDParser extends Writable implements Parser {
           const duration =
             segments[index]?.duration ??
             (list.duration ? (list.duration / timescale) * 1000 : 0);
-          this.emit('item', {
+          const item: Item = {
             url: mediaURL(segmentURL.media || ''),
             seq: seq++,
             duration,
-            ...(segmentURL.mediaRange ? { range: segmentURL.mediaRange } : {}),
-          });
+          };
+          if (segmentURL.mediaRange) {
+            item.range = segmentURL.mediaRange;
+          }
+          this.emit('item', item);
         });
         return;
       }
@@ -636,14 +649,17 @@ export default class DashMPDParser extends Writable implements Parser {
         }
         const url = mediaURL('');
         if (url) {
-          this.emit('item', {
+          const item: Item = {
             url,
             seq: seq++,
             duration: base.duration
               ? (base.duration / (base.timescale ?? 1)) * 1000
               : periodDuration,
-            ...(isSet(start) ? { range: { start } } : {}),
-          });
+          };
+          if (isSet(start)) {
+            item.range = { start };
+          }
+          this.emit('item', item);
         }
         return;
       }
@@ -800,17 +816,17 @@ export default class DashMPDParser extends Writable implements Parser {
               node.attributes.presentationtimeoffset as string | undefined,
             ),
             ...parseSegmentAvailability(node.attributes),
-            ...(indexRange ? { indexRange } : {}),
+            indexRange: indexRange ?? undefined,
           };
           break;
         }
         case 'representationindex': {
           const current = segmentBases[treeLevel];
           if (current) {
-            const range = parseByteRange(node.attributes.range as string);
             current.representationIndex = {
               sourceURL: node.attributes.sourceurl as string | undefined,
-              ...(range ? { range } : {}),
+              range:
+                parseByteRange(node.attributes.range as string) ?? undefined,
             };
           }
           break;
@@ -830,10 +846,9 @@ export default class DashMPDParser extends Writable implements Parser {
           break;
         }
         case 'initialization': {
-          const range = parseByteRange(node.attributes.range as string);
           initializations[treeLevel] = {
             sourceURL: node.attributes.sourceurl as string | undefined,
-            ...(range ? { range } : {}),
+            range: parseByteRange(node.attributes.range as string) ?? undefined,
           };
           break;
         }

@@ -1,5 +1,5 @@
 import { Writable } from 'stream';
-import { Parser, KeyInfo, Item, Media } from './parser';
+import { Parser, KeyInfo, Item, Media, Variant } from './parser';
 
 const X_KEY_METHODS = ['NONE', 'AES-128', 'SAMPLE-AES'];
 
@@ -39,6 +39,21 @@ export default class m3u8Parser extends Writable implements Parser {
     this.on('finish', () => {
       this._parseLine(this._lastLine);
       this.emit('end');
+    });
+  }
+
+  static parseMaster(
+    playlistText: string,
+  ): Promise<{ variants: Variant[]; media: Media[] }> {
+    return new Promise((resolve, reject) => {
+      const parser = new m3u8Parser();
+      const variants: Variant[] = [];
+      const media: Media[] = [];
+      parser.on('error', reject);
+      parser.on('variant', (variant: Variant) => variants.push(variant));
+      parser.on('media', (rendition: Media) => media.push(rendition));
+      parser.on('end', () => resolve({ variants, media }));
+      parser.end(playlistText);
     });
   }
 

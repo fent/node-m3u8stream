@@ -32,6 +32,16 @@ namespace m3u8stream {
   export type VariantFilter = ParserVariantFilter;
   export type Media = ParserMedia;
 
+  export interface InspectOptions {
+    requestOptions?: miniget.Options;
+    parser?: 'm3u8' | 'dash-mpd';
+  }
+
+  export interface PlaylistInfo {
+    variants: Variant[];
+    media: Media[];
+  }
+
   export interface Progress {
     segmentNum: number;
     totalSegments: number;
@@ -57,6 +67,10 @@ namespace m3u8stream {
 
   export interface m3u8streamFunc {
     (playlistURL: string, options?: m3u8stream.Options): Stream;
+    inspect(
+      playlistURL: string,
+      options?: m3u8stream.InspectOptions,
+    ): Promise<m3u8stream.PlaylistInfo>;
     parseTimestamp(time: number | string): number;
     m3u8stream: m3u8streamFunc;
     default: m3u8streamFunc;
@@ -67,6 +81,81 @@ interface TimedItem extends Item {
   time: number;
 }
 
+const supportedParsers = {
+  m3u8: m3u8Parser,
+  'dash-mpd': DashMPDParser,
+};
+
+const resolveChoices = (
+  variants: ParserVariant[],
+  media: ParserMedia[],
+  baseURL: string,
+): m3u8stream.PlaylistInfo => ({
+  variants: variants.map((variant) =>
+    variant.url
+      ? { ...variant, url: new URL(variant.url, baseURL).toString() }
+      : { ...variant },
+  ),
+  media: media.map((rendition) =>
+    rendition.uri
+      ? { ...rendition, uri: new URL(rendition.uri, baseURL).toString() }
+      : { ...rendition },
+  ),
+});
+
+const detectParserType = (
+  url: string,
+  parser?: m3u8stream.InspectOptions['parser'],
+): string => parser || (/\.mpd$/.test(url) ? 'dash-mpd' : 'm3u8');
+
+const inspect = (
+  playlistURL: string,
+  options: m3u8stream.InspectOptions = {},
+): Promise<m3u8stream.PlaylistInfo> =>
+  new Promise((resolve, reject) => {
+    const parserType = detectParserType(playlistURL, options.parser);
+    if (!supportedParsers[parserType as keyof typeof supportedParsers]) {
+      throw TypeError(`parser '${parserType}' not supported`);
+    }
+    let finalURL = playlistURL;
+    let settled = false;
+    const fail = (err: Error): void => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    };
+    const request = miniget(playlistURL, options.requestOptions);
+    request.on('redirect', (redirectURL: string) => {
+      finalURL = redirectURL;
+    });
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('error', fail);
+    request.on('end', () => {
+      const xml = Buffer.concat(chunks).toString('utf8');
+      try {
+        if (parserType === 'dash-mpd') {
+          const variants = DashMPDParser.parseVariants(xml);
+          settled = true;
+          resolve(resolveChoices(variants, [], finalURL));
+        } else {
+          m3u8Parser.parseMaster(xml).then(({ variants, media }) => {
+            try {
+              const info = resolveChoices(variants, media, finalURL);
+              settled = true;
+              resolve(info);
+            } catch (err) {
+              fail(err as Error);
+            }
+          }, fail);
+        }
+      } catch (err) {
+        fail(err as Error);
+      }
+    });
+  });
+
 const formatByteRange = (range: { start: number; end?: number }): string =>
   `${range.start}-${range.end ?? ''}`;
 
@@ -74,11 +163,6 @@ const itemKey = (
   url: string,
   range?: { start: number; end?: number },
 ): string => (range ? `${url}@${formatByteRange(range)}` : url);
-
-const supportedParsers = {
-  m3u8: m3u8Parser,
-  'dash-mpd': DashMPDParser,
-};
 
 let m3u8stream = ((
   playlistURL: string,
@@ -91,9 +175,8 @@ let m3u8stream = ((
   // 20 seconds.
   const liveBuffer = options.liveBuffer || 20000;
   const requestOptions = options.requestOptions;
-  const parserType =
-    options.parser || (/\.mpd$/.test(playlistURL) ? 'dash-mpd' : 'm3u8');
-  const Parser = supportedParsers[parserType];
+  const parserType = detectParserType(playlistURL, options.parser);
+  const Parser = supportedParsers[parserType as 'm3u8' | 'dash-mpd'];
   if (!Parser) {
     throw TypeError(`parser '${options.parser}' not supported`);
   }
@@ -481,6 +564,7 @@ let m3u8stream = ((
 
   return stream;
 }) as m3u8stream.m3u8streamFunc;
+m3u8stream.inspect = inspect;
 m3u8stream.parseTimestamp = humanStr;
 m3u8stream.m3u8stream = m3u8stream;
 m3u8stream.default = m3u8stream;
@@ -488,6 +572,7 @@ m3u8stream.default = m3u8stream;
 // Statically recognizable exports for Node.js cjs-module-lexer (ESM named import support)
 module.exports.default = m3u8stream;
 module.exports.m3u8stream = m3u8stream;
+module.exports.inspect = inspect;
 module.exports.parseTimestamp = m3u8stream.parseTimestamp;
 
 export = m3u8stream;

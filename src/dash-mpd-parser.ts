@@ -171,6 +171,19 @@ export default class DashMPDParser extends Writable implements Parser {
     this._targetFilter = targetID;
   }
 
+  static parseVariants(xml: string): Variant[] {
+    const parser = new DashMPDParser();
+    parser.on('error', () => undefined);
+    let parseError: Error | null = null;
+    const result = parser._extractVariants(xml, (err) => {
+      parseError = err as Error;
+    });
+    if (parseError) {
+      throw parseError;
+    }
+    return result!.variants;
+  }
+
   _write(chunk: Buffer, encoding: string, callback: () => void): void {
     this._chunks.push(chunk);
     callback();

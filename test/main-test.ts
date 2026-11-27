@@ -1476,6 +1476,157 @@ describe('m3u8stream', () => {
     });
   });
 
+  describe('Inspect playlists', () => {
+    it('Inspects HLS master playlists without requesting segments', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/master-named.m3u8'),
+        );
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/master.m3u8',
+      );
+      scope.done();
+      assert.equal(info.variants.length, 3);
+      assert.equal(
+        info.variants[0].url,
+        'http://media.example.com/low/low.m3u8',
+      );
+      assert.equal(info.media.length, 1);
+      assert.equal(
+        info.media[0].uri,
+        'http://media.example.com/audio/audio.m3u8',
+      );
+    });
+
+    it('Resolves relative URLs against a redirected master URL', async () => {
+      const redirectScope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .reply(302, '', {
+          Location: 'http://cdn.example.com/hls/master.m3u8',
+        });
+      const cdnScope = nock('http://cdn.example.com')
+        .get('/hls/master.m3u8')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/master-named.m3u8'),
+        );
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/master.m3u8',
+      );
+      redirectScope.done();
+      cdnScope.done();
+      assert.equal(
+        info.variants[0].url,
+        'http://cdn.example.com/hls/low/low.m3u8',
+      );
+    });
+
+    it('Inspects DASH MPD manifests', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .replyWithFile(
+          200,
+          path.resolve(__dirname, 'playlists/multi-representation.mpd'),
+        );
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/playlist.mpd',
+      );
+      scope.done();
+      assert.deepEqual(
+        info.variants.map((variant) => variant.id),
+        ['139', '140', '133', '134'],
+      );
+      assert.deepEqual(info.media, []);
+    });
+
+    it('Returns no options for a media playlist', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/playlist.m3u8')
+        .replyWithFile(200, path.resolve(__dirname, 'playlists/simple.m3u8'));
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/playlist.m3u8',
+      );
+      scope.done();
+      assert.deepEqual(info.variants, []);
+      assert.deepEqual(info.media, []);
+    });
+
+    it('Leaves in-band caption renditions without a URI', async () => {
+      const master = [
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000,CLOSED-CAPTIONS="cc"',
+        'video.m3u8',
+      ].join('\n');
+      const scope = nock('http://media.example.com')
+        .get('/captions.m3u8')
+        .reply(200, master);
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/captions.m3u8',
+      );
+      scope.done();
+      assert.equal(info.media[0].uri, undefined);
+      assert.equal(info.variants[0].url, 'http://media.example.com/video.m3u8');
+    });
+
+    it('Rejects on playlist errors', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/bad.m3u8')
+        .reply(200, '#EXTM3U\n#EXT-X-KEY:METHOD=NONE,URI="x"\n');
+      await assert.rejects(() =>
+        m3u8stream.inspect('http://media.example.com/bad.m3u8'),
+      );
+      scope.done();
+    });
+
+    it('Rejects on HTTP errors', async () => {
+      const scope = nock('http://media.example.com')
+        .get('/missing.m3u8')
+        .reply(500);
+      await assert.rejects(() =>
+        m3u8stream.inspect('http://media.example.com/missing.m3u8'),
+      );
+      scope.done();
+    });
+
+    it('Rejects on invalid playlist URLs', async () => {
+      const master = [
+        '#EXTM3U',
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000',
+        'http://[',
+      ].join('\n');
+      const scope = nock('http://media.example.com')
+        .get('/invalid-url.m3u8')
+        .reply(200, master);
+      await assert.rejects(() =>
+        m3u8stream.inspect('http://media.example.com/invalid-url.m3u8'),
+      );
+      scope.done();
+    });
+
+    it('Rejects on malformed DASH manifests', async () => {
+      const scope = nock('https://videohost.com')
+        .get('/bad.mpd')
+        .reply(200, '<MPD><');
+      await assert.rejects(() =>
+        m3u8stream.inspect('https://videohost.com/bad.mpd'),
+      );
+      scope.done();
+    });
+
+    it('Rejects unsupported parser options', async () => {
+      await assert.rejects(
+        () =>
+          m3u8stream.inspect('http://media.example.com/master.m3u8', {
+            parser: 'bogus' as 'm3u8',
+          }),
+        /parser 'bogus' not supported/,
+      );
+    });
+  });
+
   describe('DASH MPD playlist', () => {
     it('Concatenates egments into stream', (done) => {
       let scope = nock('https://videohost.com')

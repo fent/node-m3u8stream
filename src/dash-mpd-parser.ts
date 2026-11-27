@@ -314,6 +314,10 @@ export default class DashMPDParser extends Writable implements Parser {
     const { variants, isStatic, publishTime, utcTimings, periods } = extracted;
     let ended = false;
 
+    for (const variant of variants) {
+      this.emit('variant', variant);
+    }
+
     const directTiming = utcTimings.find((timing) =>
       /^urn:mpeg:dash:utc:direct:/.test(timing.schemeIdUri),
     );

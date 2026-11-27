@@ -108,11 +108,32 @@ Emitted after each segment is downloaded, with metadata about it.
   - `boolean` - [discontinuity]
   - `number` - [discontinuitySequence]
 
+#### Event: variants
+
+Emitted once when a master playlist is parsed. Receives an array of HLS variants or DASH representations. URLs are resolved against the final playlist URL. Not emitted for media playlists.
+
+- `Object[]` - Variant details:
+  - `number` - index
+  - `string` - [id]
+  - `string` - [name]
+  - `string` - [url]
+  - `number` - [bandwidth]
+  - `string` - [resolution]
+  - `number` - [width]
+  - `number` - [height]
+  - `string` - [codecs]
+  - `number` - [frameRate]
+  - `string` - [contentType]
+  - `string` - [audio]
+  - `string` - [video]
+  - `string` - [subtitles]
+  - `string` - [closedCaptions]
+
 #### Event: media
 
-Emitted for each alternate rendition declared by an HLS master playlist.
+Emitted once when an HLS master playlist is parsed. Receives an array of alternate renditions; the array is empty when none are declared. Not emitted for DASH or media playlists.
 
-- `Object` - Rendition details:
+- `Object[]` - Rendition details:
   - `string` - type
   - `string` - groupId
   - `string` - name

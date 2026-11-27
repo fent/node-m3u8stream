@@ -61,7 +61,8 @@ namespace m3u8stream {
     end: () => this;
     on(event: 'progress', listener: (progress: Progress) => void): this;
     on(event: 'segment', listener: (segment: Segment) => void): this;
-    on(event: 'media', listener: (media: Media) => void): this;
+    on(event: 'variants', listener: (variants: Variant[]) => void): this;
+    on(event: 'media', listener: (media: Media[]) => void): this;
     on(event: string | symbol, listener: (...args: any) => void): this;
   }
 
@@ -368,6 +369,7 @@ let m3u8stream = ((
   let currPlaylist: miniget.Stream | null;
   let lastSeq: number;
   let lastInit: string;
+  let masterEmitted = false;
   const seenDashItems = new Set<string>();
   const maxSeenDashItems = 1000;
   const evictOldestSeen = (): void => {
@@ -424,7 +426,6 @@ let m3u8stream = ((
     const mediaOptions: m3u8stream.Media[] = [];
     parser.on('media', (media: m3u8stream.Media) => {
       mediaOptions.push(media);
-      stream.emit('media', media);
     });
 
     let addedItems: any[] = [];
@@ -490,6 +491,12 @@ let m3u8stream = ((
 
     parser.on('end', () => {
       currPlaylist = null;
+      if (!masterEmitted && (variants.length || mediaOptions.length)) {
+        masterEmitted = true;
+        const resolved = resolveChoices(variants, mediaOptions, playlistURL);
+        stream.emit('variants', resolved.variants);
+        stream.emit('media', resolved.media);
+      }
       // Follow an explicitly selected alternate rendition from a master playlist.
       const selectedMedia = selectMedia(mediaOptions, options.id);
       if (selectedMedia?.uri) {
@@ -499,7 +506,7 @@ let m3u8stream = ((
       }
 
       // This is a master playlist, follow the chosen variant stream.
-      if (variants.length) {
+      if (!isDash && variants.length) {
         const variant = selectVariant(variants, options.id);
         if (!variant) {
           onError(new Error(`variant stream '${options.id}' not found`));

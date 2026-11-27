@@ -588,6 +588,74 @@ describe('m3u8stream', () => {
       });
     });
 
+    it('Emits variants and media arrays before playback', (done) => {
+      const scope = variantScope('/low/low.m3u8');
+      const stream = m3u8stream('http://media.example.com/master.m3u8');
+      let variants: m3u8stream.Variant[] | undefined;
+      let media: m3u8stream.Media[] | undefined;
+      let playbackStarted = false;
+      stream.on('segment', () => {
+        playbackStarted = true;
+      });
+      stream.on('variants', (value) => {
+        variants = value;
+        assert.equal(playbackStarted, false);
+      });
+      stream.on('media', (value) => {
+        media = value;
+        assert.equal(playbackStarted, false);
+      });
+      concat(stream, (err, body) => {
+        assert.ifError(err);
+        scope.done();
+        assert.equal(body, 'onetwothree');
+        assert.equal(variants?.length, 3);
+        assert.equal(
+          variants?.[0].url,
+          'http://media.example.com/low/low.m3u8',
+        );
+        assert.equal(media?.length, 1);
+        assert.equal(media?.[0].name, 'English');
+        assert.equal(
+          media?.[0].uri,
+          'http://media.example.com/audio/audio.m3u8',
+        );
+        done();
+      });
+    });
+
+    it('Emits in-band captions without a URI', (done) => {
+      const master = [
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000,CLOSED-CAPTIONS="cc"',
+        'audio/audio.m3u8',
+      ].join('\n');
+      const scope = nock('http://media.example.com')
+        .get('/captions.m3u8')
+        .reply(200, master)
+        .get('/audio/audio.m3u8')
+        .replyWithFile(200, mediaFile)
+        .get('/audio/first.ts')
+        .reply(200, 'one')
+        .get('/audio/second.ts')
+        .reply(200, 'two')
+        .get('/audio/third.ts')
+        .reply(200, 'three');
+      const stream = m3u8stream('http://media.example.com/captions.m3u8');
+      let media: m3u8stream.Media[] | undefined;
+      stream.on('media', (value) => {
+        media = value;
+      });
+      concat(stream, (err, body) => {
+        assert.ifError(err);
+        scope.done();
+        assert.equal(body, 'onetwothree');
+        assert.equal(media?.[0].uri, undefined);
+        done();
+      });
+    });
+
     describe('With a live master playlist', () => {
       it('Refreshes the child media playlist as new segments appear', (done) => {
         let masterScope = nock('https://priv.example.com')
@@ -1658,6 +1726,10 @@ describe('m3u8stream', () => {
       let stream = m3u8stream('https://videohost.com/playlist.mpd', {
         id: '134',
       });
+      let emittedVariants: m3u8stream.Variant[] | undefined;
+      stream.on('variants', (value) => {
+        emittedVariants = value;
+      });
       concat(stream, (err, body) => {
         assert.ifError(err);
         scope.done();
@@ -1665,6 +1737,8 @@ describe('m3u8stream', () => {
           body,
           ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'].join(''),
         );
+        assert.equal(emittedVariants?.length, 4);
+        assert.equal(emittedVariants?.[0].url, undefined);
         done();
       });
     });

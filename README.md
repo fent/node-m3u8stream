@@ -54,7 +54,7 @@ Creates a readable stream of binary media data. `options` can have the following
 - `duration` - How much of the video to download from `begin`. Accepts a duration in milliseconds or human-readable format like `1m30s`. Cannot be used together with `end`.
 - `liveBuffer` - How much buffer in milliseconds to have for live streams. Default is `20000`.
 - `chunkReadahead` - How many chunks to preload ahead. Default is `3`.
-- `highWaterMark` - How much of the download to buffer into the stream. See [node's docs](https://nodejs.org/api/stream.html#stream_constructor_new_stream_writable_options) for more. Note that the actual amount buffered can be higher since each chunk request maintains its own buffer.
+- `highWaterMark` - How much of the download to buffer into the stream. See [node's docs](https://nodejs.org/api/stream.html#stream_constructor_new_stream_writable_options) for more.
 - `requestOptions` - Any options you want to pass to [miniget](https://github.com/fent/node-miniget), such as `headers`.
 - `parser` - Either "m3u8" or "dash-mpd". Defaults to guessing based on the playlist url ending in `.m3u8` or `.mpd`.
 - `id` - For playlists containing multiple media options (HLS master playlists and DASH MPD manifests). If not given, the first video stream is picked when available, otherwise the first stream. Can be:
@@ -66,7 +66,7 @@ Creates a readable stream of binary media data. `options` can have the following
 
 ### Stream#end()
 
-If called, stops requesting segments, and refreshing the playlist.
+If called, stops the stream.
 
 #### Event: progress
 

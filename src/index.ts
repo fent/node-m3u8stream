@@ -25,7 +25,7 @@ namespace m3u8stream {
     highWaterMark?: number;
     requestOptions?: miniget.Options;
     parser?: 'm3u8' | 'dash-mpd';
-    id?: VariantFilter;
+    select?: VariantFilter;
   }
 
   export type Variant = ParserVariant;
@@ -388,7 +388,7 @@ let m3u8stream = ((
       playlistURL = new URL(redirectURL, playlistURL).toString();
     });
     forwardEvents(currPlaylist);
-    const parser = currPlaylist.pipe(new Parser(options.id));
+    const parser = currPlaylist.pipe(new Parser(options.select));
     parser.on('error', onError);
     parser.on('starttime', (a: number) => {
       if (starttime) {
@@ -498,7 +498,7 @@ let m3u8stream = ((
         stream.emit('media', resolved.media);
       }
       // Follow an explicitly selected alternate rendition from a master playlist.
-      const selectedMedia = selectMedia(mediaOptions, options.id);
+      const selectedMedia = selectMedia(mediaOptions, options.select);
       if (selectedMedia?.uri) {
         playlistURL = new URL(selectedMedia.uri, playlistURL).toString();
         refreshPlaylist();
@@ -507,9 +507,9 @@ let m3u8stream = ((
 
       // This is a master playlist, follow the chosen variant stream.
       if (!isDash && variants.length) {
-        const variant = selectVariant(variants, options.id);
+        const variant = selectVariant(variants, options.select);
         if (!variant) {
-          onError(new Error(`variant stream '${options.id}' not found`));
+          onError(new Error(`variant stream '${options.select}' not found`));
           return;
         }
         playlistURL = new URL(variant.url as string, playlistURL).toString();

@@ -449,7 +449,7 @@ describe('m3u8stream', () => {
     it('Follows an EXT-X-MEDIA rendition selected by name', (done) => {
       let scope = variantScope('/audio/audio.m3u8');
       let stream = m3u8stream('http://media.example.com/master.m3u8', {
-        id: 'English',
+        select: 'English',
       });
       concat(stream, (err, body) => {
         assert.ifError(err);
@@ -459,11 +459,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` matching a variant name', () => {
+    describe('With `select` matching a variant name', () => {
       it('Follows that variant stream', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: 'hi',
+          select: 'hi',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -474,11 +474,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` matching the last part of a variant URI', () => {
+    describe('With `select` matching the last part of a variant URI', () => {
       it('Follows that variant stream', (done) => {
         let scope = variantScope('/audio/audio.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: 'audio.m3u8',
+          select: 'audio.m3u8',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -489,11 +489,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` matching a variant position', () => {
+    describe('With `select` matching a variant position', () => {
       it('Follows that variant stream', (done) => {
         let scope = variantScope('/audio/audio.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: '2',
+          select: '2',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -504,11 +504,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` matching quality keywords', () => {
+    describe('With `select` matching quality keywords', () => {
       it('Follows highest bandwidth variant stream with "highest"', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: 'highest',
+          select: 'highest',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -521,7 +521,7 @@ describe('m3u8stream', () => {
       it('Follows lowest bandwidth variant stream with "lowest"', (done) => {
         let scope = variantScope('/audio/audio.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: 'lowest',
+          select: 'lowest',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -532,11 +532,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` matching resolution shorthand', () => {
+    describe('With `select` matching resolution shorthand', () => {
       it('Follows matching resolution with "1080p"', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: '1080p',
+          select: '1080p',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -549,7 +549,7 @@ describe('m3u8stream', () => {
       it('Follows matching resolution with "720p"', (done) => {
         let scope = variantScope('/low/low.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: '720p',
+          select: '720p',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -562,7 +562,7 @@ describe('m3u8stream', () => {
       it('Follows matching resolution with "1920x1080"', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: '1920x1080',
+          select: '1920x1080',
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -573,11 +573,11 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` as a custom predicate function', () => {
+    describe('With `select` as a custom predicate function', () => {
       it('Follows matching variant stream', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: (v) => v.frameRate === 60,
+          select: (v) => v.frameRate === 60,
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -726,13 +726,13 @@ describe('m3u8stream', () => {
       });
     });
 
-    describe('With `id` that is not found', () => {
+    describe('With `select` that is not found', () => {
       it('Emits error', (done) => {
         let scope = nock('http://media.example.com')
           .get('/master.m3u8')
           .replyWithFile(200, masterFile);
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          id: 'nope',
+          select: 'nope',
         });
         stream.on('error', (err) => {
           scope.done();
@@ -1724,7 +1724,7 @@ describe('m3u8stream', () => {
         .get('/134/0010.ts')
         .reply(200, '10');
       let stream = m3u8stream('https://videohost.com/playlist.mpd', {
-        id: '134',
+        select: '134',
       });
       let emittedVariants: m3u8stream.Variant[] | undefined;
       stream.on('variants', (value) => {
@@ -1773,7 +1773,7 @@ describe('m3u8stream', () => {
         .reply(200, '02');
 
       let stream = m3u8stream('https://videohost.com/playlist.mpd', {
-        id: '1',
+        select: '1',
       });
       concat(stream, (err) => {
         try {

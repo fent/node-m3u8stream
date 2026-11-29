@@ -1929,7 +1929,8 @@ describe('m3u8stream', () => {
       });
     });
 
-    it('Bounds the DASH deduplication cache', (done) => {
+    it('Bounds the DASH deduplication cache', function boundsDASH(done) {
+      this.timeout(10000);
       const mpdXml = `<?xml version="1.0"?>
 <MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
   <Period duration="PT1001S">

@@ -588,6 +588,46 @@ describe('m3u8stream', () => {
       });
     });
 
+    it('Accepts a variant object from inspect as `select`', async () => {
+      const inspectScope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/master.m3u8',
+      );
+      inspectScope.done();
+      const variant = info.variants.find((v) => v.index === 1);
+      const scope = variantScope('/hi/hi.m3u8');
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: variant,
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, 'onetwothree');
+      scope.done();
+    });
+
+    it('Accepts a media object from inspect as `select`', async () => {
+      const inspectScope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const info = await m3u8stream.inspect(
+        'http://media.example.com/master.m3u8',
+      );
+      inspectScope.done();
+      const media = info.media[0];
+      const scope = variantScope('/audio/audio.m3u8');
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: media,
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, 'onetwothree');
+      scope.done();
+    });
+
     it('Emits variants and media arrays before playback', (done) => {
       const scope = variantScope('/low/low.m3u8');
       const stream = m3u8stream('http://media.example.com/master.m3u8');
@@ -742,6 +782,63 @@ describe('m3u8stream', () => {
         stream.on('end', () => {
           throw Error('Should not emit end');
         });
+      });
+    });
+
+    it('Emits an error when a selected rendition has no URI', (done) => {
+      const master = [
+        '#EXTM3U',
+        '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000,CLOSED-CAPTIONS="cc"',
+        'low/low.m3u8',
+      ].join('\n');
+      const scope = nock('http://media.example.com')
+        .get('/captions.m3u8')
+        .reply(200, master);
+      const stream = m3u8stream('http://media.example.com/captions.m3u8', {
+        select: { type: 'CLOSED-CAPTIONS', groupId: 'cc', name: 'English' },
+      });
+      stream.on('error', (err) => {
+        scope.done();
+        assert.equal(err.message, 'Selected rendition has no URI');
+        done();
+      });
+      stream.on('end', () => {
+        throw Error('Should not emit end');
+      });
+    });
+
+    it('Emits an error when a selected object is not found', (done) => {
+      const scope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: { url: 'missing/stream.m3u8', index: 99 },
+      });
+      stream.on('error', (err) => {
+        scope.done();
+        assert.equal(err.message, 'Selected stream not found');
+        done();
+      });
+      stream.on('end', () => {
+        throw Error('Should not emit end');
+      });
+    });
+
+    it('Emits an error when a selected media object is not found', (done) => {
+      const scope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: { type: 'AUDIO', groupId: 'missing', name: 'Missing' },
+      });
+      stream.on('error', (err) => {
+        scope.done();
+        assert.equal(err.message, 'Selected stream not found');
+        done();
+      });
+      stream.on('end', () => {
+        throw Error('Should not emit end');
       });
     });
   });
@@ -1895,6 +1992,42 @@ describe('m3u8stream', () => {
         assert.equal(body, '1122');
         done();
       });
+    });
+
+    it('Accepts a variant object from inspect as `select`', async () => {
+      const mpdXml = `<?xml version="1.0"?>
+<MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period duration="PT2S">
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="v">
+        <SegmentTemplate timescale="1000" duration="1000" media="seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+      const inspectScope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .reply(200, mpdXml);
+      const info = await m3u8stream.inspect(
+        'https://videohost.com/playlist.mpd',
+      );
+      inspectScope.done();
+      const variant = info.variants[0];
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .reply(200, mpdXml)
+        .get('/seg-1.m4s')
+        .reply(200, 'a')
+        .get('/seg-2.m4s')
+        .reply(200, 'b');
+      const stream = m3u8stream('https://videohost.com/playlist.mpd', {
+        select: variant,
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, 'ab');
+      scope.done();
     });
 
     it('Deduplicates identical DASH segment URLs across Periods', (done) => {

@@ -54,7 +54,11 @@ export interface Media {
   characteristics?: string;
 }
 
-export type VariantFilter = string | number | ((variant: Variant) => boolean);
+export type VariantFilter =
+  string | number | Variant | Media | ((variant: Variant) => boolean);
+
+const urlBasename = (url?: string): string | undefined =>
+  url?.split(/[?#]/)[0].split('/').filter(Boolean).pop();
 
 const highestBandwidth = (list: Variant[]): Variant =>
   [...list].sort((a, b) => (b.bandwidth || 0) - (a.bandwidth || 0))[0];
@@ -73,6 +77,18 @@ export function selectVariant(
   }
   if (typeof filter === 'function') {
     return variants.find(filter);
+  }
+  if (typeof filter === 'object') {
+    if ('groupId' in filter) {
+      return undefined;
+    }
+    const targetName = urlBasename(filter.url);
+    return variants.find(
+      (v) =>
+        (filter.id && v.id === filter.id) ||
+        (targetName && urlBasename(v.url) === targetName) ||
+        v.index === filter.index,
+    );
   }
 
   const filterStr = filter.toString();
@@ -96,7 +112,7 @@ export function selectVariant(
     if (`${v.index}` === filterStr) return true;
     if (v.url) {
       if (v.url === filterStr) return true;
-      const lastPart = v.url.split(/[?#]/)[0].split('/').filter(Boolean).pop();
+      const lastPart = urlBasename(v.url);
       if (lastPart === filterStr) return true;
       if (lastPart?.replace(/\.[^.]*$/, '') === filterStr) return true;
     }
@@ -136,6 +152,18 @@ export function selectMedia(
   media: Media[],
   filter?: VariantFilter,
 ): Media | undefined {
+  if (filter && typeof filter === 'object') {
+    if (!('groupId' in filter)) {
+      return undefined;
+    }
+    return media.find(
+      (m) =>
+        m === filter ||
+        (m.name === filter.name && m.groupId === filter.groupId) ||
+        m.name === filter.name ||
+        (filter.uri && m.uri === filter.uri),
+    );
+  }
   if (typeof filter !== 'string') {
     return undefined;
   }

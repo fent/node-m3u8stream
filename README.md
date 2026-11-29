@@ -62,6 +62,7 @@ Creates a readable stream of binary media data. `options` can have the following
   - Resolution shorthand: e.g. `'1080p'`, `'720p'`, `'1920x1080'`.
   - Specific identifier: DASH representation `id`, playlist URL or filename, or 0-based index.
   - An HLS alternate rendition from `EXT-X-MEDIA`, by `NAME`, `GROUP-ID`, URI, or language.
+  - A `Variant` or `Media` object returned by `m3u8stream.inspect()`.
   - A predicate function: `(variant: Variant) => boolean`.
 
 ### m3u8stream.inspect(url, [options])
@@ -82,6 +83,13 @@ Options:
 
 - `requestOptions` - Any options you want to pass to [miniget](https://github.com/fent/node-miniget), such as `headers`.
 - `parser` - Either "m3u8" or "dash-mpd". Defaults to guessing from the playlist url.
+
+The returned objects can be passed back through `select`:
+
+```js
+const { variants } = await m3u8stream.inspect(url);
+const stream = m3u8stream(url, { select: variants[0] });
+```
 
 ### Stream#end()
 

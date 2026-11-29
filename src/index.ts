@@ -497,24 +497,34 @@ let m3u8stream = ((
         stream.emit('variants', resolved.variants);
         stream.emit('media', resolved.media);
       }
-      // Follow an explicitly selected alternate rendition from a master playlist.
-      const selectedMedia = selectMedia(mediaOptions, options.select);
-      if (selectedMedia?.uri) {
-        playlistURL = new URL(selectedMedia.uri, playlistURL).toString();
-        refreshPlaylist();
-        return;
-      }
-
-      // This is a master playlist, follow the chosen variant stream.
-      if (!isDash && variants.length) {
-        const variant = selectVariant(variants, options.select);
-        if (!variant) {
-          onError(new Error(`variant stream '${options.select}' not found`));
+      // This is a master playlist, follow the chosen variant or rendition.
+      if (!isDash && (variants.length || mediaOptions.length)) {
+        const selectedMedia = selectMedia(mediaOptions, options.select);
+        if (selectedMedia) {
+          if (!selectedMedia.uri) {
+            onError(new Error('Selected rendition has no URI'));
+            return;
+          }
+          playlistURL = new URL(selectedMedia.uri, playlistURL).toString();
+          refreshPlaylist();
           return;
         }
-        playlistURL = new URL(variant.url as string, playlistURL).toString();
-        refreshPlaylist();
-        return;
+        if (variants.length) {
+          const variant = selectVariant(variants, options.select);
+          if (!variant) {
+            onError(
+              new Error(
+                typeof options.select === 'object'
+                  ? 'Selected stream not found'
+                  : `variant stream '${options.select}' not found`,
+              ),
+            );
+            return;
+          }
+          playlistURL = new URL(variant.url as string, playlistURL).toString();
+          refreshPlaylist();
+          return;
+        }
       }
 
       // If we are too ahead of the stream, make sure to get the

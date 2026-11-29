@@ -292,4 +292,42 @@ describe('selectMedia', () => {
   it('Returns undefined when nothing matches', () => {
     assert.strictEqual(selectMedia(media, 'Spanish'), undefined);
   });
+
+  it('Selects a media object by identity', () => {
+    assert.strictEqual(selectMedia(media, media[0]), media[0]);
+  });
+
+  it('Selects a media object by name or URI fallback', () => {
+    assert.strictEqual(
+      selectMedia(media, { ...media[0], groupId: 'other' }),
+      media[0],
+    );
+    const uriMatch = { ...media[0], name: 'Other', groupId: 'other' };
+    assert.strictEqual(selectMedia([uriMatch], media[0]), uriMatch);
+    assert.strictEqual(
+      selectMedia(
+        [
+          {
+            ...media[0],
+            name: 'Other',
+            groupId: 'other',
+            uri: 'audio/other.m3u8',
+          },
+        ],
+        { ...media[0], name: 'Missing', groupId: 'missing' },
+      ),
+      undefined,
+    );
+  });
+
+  it('Returns undefined when a media object does not match', () => {
+    assert.strictEqual(
+      selectMedia(media, {
+        type: 'AUDIO',
+        groupId: 'missing',
+        name: 'Missing',
+      }),
+      undefined,
+    );
+  });
 });

@@ -63,7 +63,7 @@ Creates a readable stream of binary media data. `options` can have the following
   - Specific identifier: DASH representation `id`, playlist URL or filename, or 0-based index.
   - An HLS alternate rendition from `EXT-X-MEDIA`, by `NAME`, `GROUP-ID`, URI, or language.
   - A `Variant` or `Media` object returned by `m3u8stream.inspect()`.
-  - A predicate function: `(variant: Variant) => boolean`.
+  - A callback receiving `{ variants, media }` that returns one of the above. Return `null` or `undefined` to end without downloading anything, or throw to emit an error. The callback runs once, before segments are requested.
 
 ### m3u8stream.inspect(url, [options])
 
@@ -90,6 +90,17 @@ The returned objects can be passed back through `select`:
 const { variants } = await m3u8stream.inspect(url);
 const stream = m3u8stream(url, { select: variants[0] });
 ```
+
+Or choose during the first fetch:
+
+```js
+const stream = m3u8stream(url, {
+  select: ({ variants, media }) =>
+    media.find((m) => m.language === 'en') ?? variants[0],
+});
+```
+
+Returning `null` or `undefined` ends the stream without downloading media. Throwing emits an error.
 
 ### Stream#end()
 

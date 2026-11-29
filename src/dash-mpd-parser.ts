@@ -158,17 +158,21 @@ const mergeDefined = <T extends object>(
   return result as T;
 };
 
+export type VariantSelector = (variants: Variant[]) => Variant | undefined;
+
 /**
  * A wrapper around sax that emits segments.
  */
 export default class DashMPDParser extends Writable implements Parser {
   private _chunks: Buffer[];
   private _targetFilter?: VariantFilter;
+  private _variantSelector?: VariantSelector;
 
-  constructor(targetID?: VariantFilter) {
+  constructor(targetID?: VariantFilter, variantSelector?: VariantSelector) {
     super();
     this._chunks = [];
     this._targetFilter = targetID;
+    this._variantSelector = variantSelector;
   }
 
   static parseVariants(xml: string): Variant[] {
@@ -336,7 +340,24 @@ export default class DashMPDParser extends Writable implements Parser {
     }
     const now = (): number => Date.now() + clockOffset;
 
-    const chosen = selectVariant(variants, this._targetFilter);
+    let chosen: Variant | undefined;
+    if (this._variantSelector) {
+      try {
+        chosen = this._variantSelector(variants);
+      } catch (err) {
+        this.destroy(err as Error);
+        callback();
+        return;
+      }
+      if (!chosen) {
+        this.emit('endlist');
+        this.emit('end');
+        callback();
+        return;
+      }
+    } else {
+      chosen = selectVariant(variants, this._targetFilter);
+    }
     if (!chosen) {
       if (isStatic) {
         this.emit('endlist');

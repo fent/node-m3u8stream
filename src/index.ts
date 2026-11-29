@@ -12,10 +12,15 @@ import {
   selectMedia,
   selectVariant,
   Variant as ParserVariant,
-  VariantFilter as ParserVariantFilter,
 } from './parser';
 
 namespace m3u8stream {
+  export type Variant = ParserVariant;
+  export type Media = ParserMedia;
+  export type Selection = string | number | Variant | Media;
+  export type Selector =
+    Selection | ((choices: PlaylistInfo) => Selection | null | undefined);
+
   export interface Options {
     begin?: number | string;
     end?: number | string;
@@ -25,12 +30,8 @@ namespace m3u8stream {
     highWaterMark?: number;
     requestOptions?: miniget.Options;
     parser?: 'm3u8' | 'dash-mpd';
-    select?: VariantFilter;
+    select?: Selector;
   }
-
-  export type Variant = ParserVariant;
-  export type VariantFilter = ParserVariantFilter;
-  export type Media = ParserMedia;
 
   export interface InspectOptions {
     requestOptions?: miniget.Options;
@@ -103,6 +104,11 @@ const resolveChoices = (
       : { ...rendition },
   ),
 });
+
+interface ResolvedSelection {
+  variant?: ParserVariant;
+  media?: ParserMedia;
+}
 
 const detectParserType = (
   url: string,
@@ -182,6 +188,43 @@ let m3u8stream = ((
     throw TypeError(`parser '${options.parser}' not supported`);
   }
   const isDash = parserType === 'dash-mpd';
+  let selectionEvaluated = false;
+  let selectionResult: ResolvedSelection | null = null;
+
+  const evaluateSelection = (
+    variants: ParserVariant[],
+    media: ParserMedia[],
+  ): ResolvedSelection | null => {
+    if (selectionEvaluated) {
+      return selectionResult;
+    }
+    selectionEvaluated = true;
+    const selectOption = options.select;
+    const selection: m3u8stream.Selection | null | undefined =
+      typeof selectOption === 'function'
+        ? selectOption({ variants, media })
+        : selectOption;
+    if (selection === null || selection === undefined) {
+      selectionResult = null;
+      return null;
+    }
+    const mediaMatch = selectMedia(media, selection);
+    const resolved: ResolvedSelection = mediaMatch
+      ? { media: mediaMatch }
+      : { variant: selectVariant(variants, selection) };
+    if (!resolved.variant && !resolved.media) {
+      throw new Error('Selected stream not found');
+    }
+    selectionResult = resolved;
+    return resolved;
+  };
+
+  const dashSelector = (
+    variants: ParserVariant[],
+  ): ParserVariant | undefined => {
+    const resolved = evaluateSelection(variants, []);
+    return resolved?.variant;
+  };
   if (isSet(options.end) && isSet(options.duration)) {
     throw TypeError('Options `end` and `duration` cannot be used together');
   }
@@ -388,7 +431,14 @@ let m3u8stream = ((
       playlistURL = new URL(redirectURL, playlistURL).toString();
     });
     forwardEvents(currPlaylist);
-    const parser = currPlaylist.pipe(new Parser(options.select));
+    const parser = currPlaylist.pipe(
+      isDash
+        ? new DashMPDParser(
+            undefined,
+            options.select === undefined ? undefined : dashSelector,
+          )
+        : new m3u8Parser(),
+    );
     parser.on('error', onError);
     parser.on('starttime', (a: number) => {
       if (starttime) {
@@ -499,28 +549,38 @@ let m3u8stream = ((
       }
       // This is a master playlist, follow the chosen variant or rendition.
       if (!isDash && (variants.length || mediaOptions.length)) {
-        const selectedMedia = selectMedia(mediaOptions, options.select);
-        if (selectedMedia) {
-          if (!selectedMedia.uri) {
-            onError(new Error('Selected rendition has no URI'));
+        if (isSet(options.select)) {
+          let resolved: ResolvedSelection | null;
+          try {
+            resolved = evaluateSelection(variants, mediaOptions);
+          } catch (err) {
+            onError(err as Error);
             return;
           }
-          playlistURL = new URL(selectedMedia.uri, playlistURL).toString();
-          refreshPlaylist();
-          return;
-        }
-        if (variants.length) {
-          const variant = selectVariant(variants, options.select);
-          if (!variant) {
-            onError(
-              new Error(
-                typeof options.select === 'object'
-                  ? 'Selected stream not found'
-                  : `variant stream '${options.select}' not found`,
-              ),
-            );
+          if (!resolved) {
+            noMoreItems = true;
+            stream.end();
             return;
           }
+          if (resolved.media) {
+            if (!resolved.media.uri) {
+              onError(new Error('Selected rendition has no URI'));
+              return;
+            }
+            playlistURL = new URL(resolved.media.uri, playlistURL).toString();
+            refreshPlaylist();
+            return;
+          }
+          if (resolved.variant) {
+            playlistURL = new URL(
+              resolved.variant.url as string,
+              playlistURL,
+            ).toString();
+            refreshPlaylist();
+            return;
+          }
+        } else if (variants.length) {
+          const variant = selectVariant(variants)!;
           playlistURL = new URL(variant.url as string, playlistURL).toString();
           refreshPlaylist();
           return;

@@ -577,7 +577,7 @@ describe('m3u8stream', () => {
       it('Follows matching variant stream', (done) => {
         let scope = variantScope('/hi/hi.m3u8');
         let stream = m3u8stream('http://media.example.com/master.m3u8', {
-          select: (v) => v.frameRate === 60,
+          select: ({ variants }) => variants.find((v) => v.frameRate === 60),
         });
         concat(stream, (err, body) => {
           assert.ifError(err);
@@ -776,12 +776,46 @@ describe('m3u8stream', () => {
         });
         stream.on('error', (err) => {
           scope.done();
-          assert.equal(err.message, "variant stream 'nope' not found");
+          assert.equal(err.message, 'Selected stream not found');
           done();
         });
         stream.on('end', () => {
           throw Error('Should not emit end');
         });
+      });
+    });
+
+    it('Ends cleanly when select returns null', (done) => {
+      const scope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: () => null,
+      });
+      concat(stream, (err, body) => {
+        assert.ifError(err);
+        scope.done();
+        assert.equal(body, '');
+        done();
+      });
+    });
+
+    it('Emits an error when select throws', (done) => {
+      const scope = nock('http://media.example.com')
+        .get('/master.m3u8')
+        .replyWithFile(200, masterFile);
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: () => {
+          throw new Error('no thanks');
+        },
+      });
+      stream.on('error', (err) => {
+        scope.done();
+        assert.equal(err.message, 'no thanks');
+        done();
+      });
+      stream.on('end', () => {
+        throw Error('Should not emit end');
       });
     });
 
@@ -796,7 +830,7 @@ describe('m3u8stream', () => {
         .get('/captions.m3u8')
         .reply(200, master);
       const stream = m3u8stream('http://media.example.com/captions.m3u8', {
-        select: { type: 'CLOSED-CAPTIONS', groupId: 'cc', name: 'English' },
+        select: ({ media }) => media[0],
       });
       stream.on('error', (err) => {
         scope.done();
@@ -839,6 +873,24 @@ describe('m3u8stream', () => {
       });
       stream.on('end', () => {
         throw Error('Should not emit end');
+      });
+    });
+
+    it('Calls select once for a master playlist', (done) => {
+      const scope = variantScope('/low/low.m3u8');
+      let calls = 0;
+      const stream = m3u8stream('http://media.example.com/master.m3u8', {
+        select: ({ variants }) => {
+          calls++;
+          return variants[0];
+        },
+      });
+      concat(stream, (err, body) => {
+        assert.ifError(err);
+        scope.done();
+        assert.equal(calls, 1);
+        assert.equal(body, 'onetwothree');
+        done();
       });
     });
   });
@@ -2027,6 +2079,94 @@ describe('m3u8stream', () => {
         concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
       });
       assert.equal(body, 'ab');
+      scope.done();
+    });
+
+    it('Selects a DASH variant with a select callback', async () => {
+      const mpdXml = `<?xml version="1.0"?>
+<MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period duration="PT2S">
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="a">
+        <SegmentTemplate timescale="1000" duration="1000" media="a-$Number$.m4s" />
+      </Representation>
+      <Representation id="b">
+        <SegmentTemplate timescale="1000" duration="1000" media="b-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .reply(200, mpdXml)
+        .get('/b-1.m4s')
+        .reply(200, 'c')
+        .get('/b-2.m4s')
+        .reply(200, 'd');
+      let calls = 0;
+      const stream = m3u8stream('https://videohost.com/playlist.mpd', {
+        select: ({ variants }) => {
+          calls++;
+          return variants[1];
+        },
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, 'cd');
+      assert.equal(calls, 1);
+      scope.done();
+    });
+
+    it('Emits an error when DASH select throws', async () => {
+      const mpdXml = `<?xml version="1.0"?>
+<MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period duration="PT2S">
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="v">
+        <SegmentTemplate timescale="1000" duration="1000" media="seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .reply(200, mpdXml);
+      const stream = m3u8stream('https://videohost.com/playlist.mpd', {
+        select: () => {
+          throw new Error('no dash');
+        },
+      });
+      const error = await new Promise<Error>((resolve, reject) => {
+        stream.on('error', resolve);
+        stream.on('end', () => reject(new Error('Should not emit end')));
+        stream.on('data', () => undefined);
+      });
+      assert.equal(error.message, 'no dash');
+      scope.done();
+    });
+
+    it('Ends cleanly when DASH select returns null', async () => {
+      const mpdXml = `<?xml version="1.0"?>
+<MPD type="static" xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period duration="PT2S">
+    <AdaptationSet mimeType="video/mp4">
+      <Representation id="v">
+        <SegmentTemplate timescale="1000" duration="1000" media="seg-$Number$.m4s" />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+      const scope = nock('https://videohost.com')
+        .get('/playlist.mpd')
+        .reply(200, mpdXml);
+      const stream = m3u8stream('https://videohost.com/playlist.mpd', {
+        select: () => null,
+      });
+      const body = await new Promise<string>((resolve, reject) => {
+        concat(stream, (err, result) => (err ? reject(err) : resolve(result)));
+      });
+      assert.equal(body, '');
       scope.done();
     });
 

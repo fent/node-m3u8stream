@@ -14,10 +14,6 @@ export class Queue<T = unknown> {
 
   /**
    * A really simple queue with concurrency.
-   *
-   * @param {Function} worker
-   * @param {Object} options
-   * @param {!number} options.concurrency
    */
   constructor(worker: Worker<T>, options: { concurrency?: number } = {}) {
     this._worker = worker;
@@ -29,9 +25,6 @@ export class Queue<T = unknown> {
 
   /**
    * Push a task to the queue.
-   *
-   *  @param {T} item
-   *  @param {!Function} callback
    */
   push(item: T, callback?: Callback): void {
     this.tasks.push({ item, callback });

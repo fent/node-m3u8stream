@@ -344,11 +344,12 @@ let m3u8stream = ((
   let downloaded = 0;
   const requestQueue = new Queue(
     (segment: Item, callback: Callback): void => {
-      let reqOptions = Object.assign({}, requestOptions);
+      let reqOptions = { ...requestOptions };
       if (segment.range) {
-        reqOptions.headers = Object.assign({}, reqOptions.headers, {
+        reqOptions.headers = {
+          ...reqOptions.headers,
           Range: `bytes=${formatByteRange(segment.range)}`,
-        });
+        };
       }
       const req = miniget(
         new URL(segment.url, playlistURL).toString(),

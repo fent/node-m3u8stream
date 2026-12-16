@@ -60,6 +60,9 @@ interface PeriodInfo {
 const isAbsolute = (url: string): boolean =>
   /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url);
 
+const padTemplateValue = (val: string, width: number): string =>
+  width ? val.padStart(width, '0') : val;
+
 const resolveRelativeURI = (base: string, target: string): string => {
   const origin = 'http://relative.invalid';
   const absoluteBase = base.startsWith('/');
@@ -462,24 +465,51 @@ export default class DashMPDParser extends Writable implements Parser {
       return undefined;
     };
 
-    const templateValue = (
+    type TemplatePart = string | { isNumber: boolean; width: number };
+    const staticTemplateValues: Record<string, string | number | undefined> = {
+      RepresentationID: targetID,
+      Bandwidth: chosen.bandwidth,
+    };
+
+    const compileTemplate = (
       str: string,
-      number: number,
-      time?: number,
-    ): string => {
-      const context: { [key: string]: string | number | undefined } = {
-        RepresentationID: targetID,
-        Bandwidth: chosen.bandwidth,
-        Number: number,
-        Time: time,
-      };
-      return str.replace(/\$(?:(\w+)(?:%0(\d+)d)?)?\$/g, (m, key, width) => {
-        if (!key) {
-          return '$';
+    ): ((number: number, time?: number) => string) => {
+      const parts: TemplatePart[] = [];
+      let lastIndex = 0;
+      const re = /\$(?:(\w+)(?:%0(\d+)d)?)?\$/g;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(str)) !== null) {
+        if (match.index > lastIndex) {
+          parts.push(str.slice(lastIndex, match.index));
         }
-        const val = `${context[key]}`;
-        return width ? val.padStart(parseInt(width, 10), '0') : val;
-      });
+        const key = match[1];
+        const width = match[2] ? parseInt(match[2], 10) : 0;
+        if (!key) {
+          parts.push('$');
+        } else if (key === 'Number' || key === 'Time') {
+          parts.push({ isNumber: key === 'Number', width });
+        } else {
+          parts.push(padTemplateValue(`${staticTemplateValues[key]}`, width));
+        }
+        lastIndex = re.lastIndex;
+      }
+      if (lastIndex < str.length) {
+        parts.push(str.slice(lastIndex));
+      }
+      return (number: number, time?: number): string => {
+        let out = '';
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          out +=
+            typeof part === 'string'
+              ? part
+              : padTemplateValue(
+                  `${part.isNumber ? number : time}`,
+                  part.width,
+                );
+        }
+        return out;
+      };
     };
 
     const expandTimeline = (
@@ -575,7 +605,7 @@ export default class DashMPDParser extends Writable implements Parser {
       const url = templateInitialization
         ? resolveURI(
             baseURLs.slice(0, level + 1),
-            templateValue(templateInitialization, seq),
+            compileTemplate(templateInitialization)(seq),
           )
         : resolveURI(
             baseURLs.slice(0, level + 1),
@@ -608,6 +638,7 @@ export default class DashMPDParser extends Writable implements Parser {
         const startNumber = template.startNumber ?? 1;
         let number = startNumber;
         emitInit(level, number, template.initialization);
+        const renderMedia = compileTemplate(template.media);
         const entries = getTimeline(level);
         if (entries?.length) {
           const segments = expandTimeline(
@@ -617,9 +648,7 @@ export default class DashMPDParser extends Writable implements Parser {
           );
           for (const segment of segments) {
             this.emit('item', {
-              url: mediaURL(
-                templateValue(template.media, number, segment.time),
-              ),
+              url: mediaURL(renderMedia(number, segment.time)),
               seq: isStatic ? number : segment.time,
               duration: segment.duration,
             });
@@ -638,7 +667,7 @@ export default class DashMPDParser extends Writable implements Parser {
           let seq = startNumber + first;
           for (let n = 0; n < count; n++) {
             this.emit('item', {
-              url: mediaURL(templateValue(template.media, seq, undefined)),
+              url: mediaURL(renderMedia(seq, undefined)),
               seq: seq++,
               duration: segmentDuration,
             });

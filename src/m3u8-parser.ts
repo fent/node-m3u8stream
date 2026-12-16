@@ -2,6 +2,7 @@ import { Writable } from 'stream';
 import { Parser, KeyInfo, Item, Media, Variant } from './parser';
 
 const X_KEY_METHODS = ['NONE', 'AES-128', 'SAMPLE-AES'];
+const TAG_RE = /^#(EXT[A-Z0-9-]+)(?::(.*))?/;
 const isAttrKeyChar = (c: number): boolean =>
   (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 45;
 
@@ -100,10 +101,13 @@ export default class m3u8Parser extends Writable implements Parser {
 
   private _parseRange(value: string, updateLastItemRangeEnd = true) {
     if (!value) return null;
-    let svalue = value.split('@');
-    let start = svalue[1] ? parseInt(svalue[1]) : this._lastItemRangeEnd + 1;
-    let end = start + parseInt(svalue[0]) - 1;
-    let range = { start, end };
+    const at = value.indexOf('@');
+    const start =
+      at !== -1
+        ? parseInt(value.slice(at + 1), 10)
+        : this._lastItemRangeEnd + 1;
+    const end = start + parseInt(value, 10) - 1;
+    const range = { start, end };
     if (updateLastItemRangeEnd) {
       this._lastItemRangeEnd = range.end;
     }
@@ -119,8 +123,9 @@ export default class m3u8Parser extends Writable implements Parser {
   }
 
   _parseLine(line: string): void {
-    let match = line.match(/^#(EXT[A-Z0-9-]+)(?::(.*))?/);
-    if (match) {
+    if (line.startsWith('#')) {
+      const match = TAG_RE.exec(line);
+      if (!match) return;
       // This is a tag.
       const tag = match[1];
       const value = match[2] || '';
@@ -276,7 +281,7 @@ export default class m3u8Parser extends Writable implements Parser {
           break;
         }
         case 'EXTINF': {
-          const parsed = parseFloat(value.split(',')[0]);
+          const parsed = parseFloat(value);
           this._nextItemDuration = isNaN(parsed)
             ? 0
             : Math.round(parsed * 1000);
@@ -358,64 +363,66 @@ export default class m3u8Parser extends Writable implements Parser {
           break;
         }
       }
-    } else if (!/^#/.test(line) && line.trim()) {
-      if (this._expectVariantURI) {
-        // This is a variant stream of a master playlist.
-        const attrs = this._nextVariantAttrs as { [key: string]: string };
-        const bandwidth = attrs.BANDWIDTH
-          ? parseInt(attrs.BANDWIDTH, 10)
-          : undefined;
-        let width: number | undefined;
-        let height: number | undefined;
-        const resolution = attrs.RESOLUTION;
-        if (resolution) {
-          const [w, h] = resolution.split(/x/i).map((n) => parseInt(n, 10));
-          width = w;
-          height = h;
-        }
-        const frameRate = attrs['FRAME-RATE']
-          ? parseFloat(attrs['FRAME-RATE'])
-          : undefined;
-        this.emit('variant', {
-          url: line.trim(),
-          index: this._variantIndex++,
-          bandwidth,
-          resolution,
-          width,
-          height,
-          codecs: attrs.CODECS,
-          frameRate,
-          audio: attrs.AUDIO,
-          video: attrs.VIDEO,
-          subtitles: attrs.SUBTITLES,
-          closedCaptions: attrs['CLOSED-CAPTIONS'],
-        });
-        this._expectVariantURI = false;
-        this._nextVariantAttrs = null;
-        return;
-      }
-      // This is a segment
-      if (!this._canUseKey()) {
-        return;
-      }
-      const item: Item = {
-        url: line.trim(),
-        seq: this._seq++,
-        duration: this._nextItemDuration || 0,
-        range: this._nextItemRange ?? undefined,
-        key: this._currentKey ?? undefined,
-      };
-      if (this._nextItemDiscontinuity) {
-        item.discontinuity = true;
-      }
-      if (this._hasDiscontinuity) {
-        item.discontinuitySequence = this._discontinuitySeq;
-      }
-      this.emit('item', item);
-      this._nextItemDuration = null;
-      this._nextItemRange = null;
-      this._nextItemDiscontinuity = false;
+      return;
     }
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    if (this._expectVariantURI) {
+      // This is a variant stream of a master playlist.
+      const attrs = this._nextVariantAttrs as { [key: string]: string };
+      const bandwidth = attrs.BANDWIDTH
+        ? parseInt(attrs.BANDWIDTH, 10)
+        : undefined;
+      let width: number | undefined;
+      let height: number | undefined;
+      const resolution = attrs.RESOLUTION;
+      if (resolution) {
+        const [w, h] = resolution.split(/x/i).map((n) => parseInt(n, 10));
+        width = w;
+        height = h;
+      }
+      const frameRate = attrs['FRAME-RATE']
+        ? parseFloat(attrs['FRAME-RATE'])
+        : undefined;
+      this.emit('variant', {
+        url: trimmed,
+        index: this._variantIndex++,
+        bandwidth,
+        resolution,
+        width,
+        height,
+        codecs: attrs.CODECS,
+        frameRate,
+        audio: attrs.AUDIO,
+        video: attrs.VIDEO,
+        subtitles: attrs.SUBTITLES,
+        closedCaptions: attrs['CLOSED-CAPTIONS'],
+      });
+      this._expectVariantURI = false;
+      this._nextVariantAttrs = null;
+      return;
+    }
+    // This is a segment
+    if (!this._canUseKey()) {
+      return;
+    }
+    const item: Item = {
+      url: trimmed,
+      seq: this._seq++,
+      duration: this._nextItemDuration || 0,
+      range: this._nextItemRange ?? undefined,
+      key: this._currentKey ?? undefined,
+    };
+    if (this._nextItemDiscontinuity) {
+      item.discontinuity = true;
+    }
+    if (this._hasDiscontinuity) {
+      item.discontinuitySequence = this._discontinuitySeq;
+    }
+    this.emit('item', item);
+    this._nextItemDuration = null;
+    this._nextItemRange = null;
+    this._nextItemDiscontinuity = false;
   }
 
   _write(chunk: Buffer, _encoding: string, callback: () => void): void {

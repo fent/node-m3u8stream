@@ -30,13 +30,15 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:package": "mocha --require ts-node/register test/export-test.ts",
-    "test:smoke": "mocha --require ts-node/register --exit --timeout 30000 test/smoke.ts"
+    "test:smoke": "mocha --require ts-node/register --exit --timeout 30000 test/smoke.ts",
+    "bench": "node benchmark/bench.mjs"
   },
   "dependencies": {
     "miniget": "^4.2.6",
     "sax": "^1.2.4"
   },
   "devDependencies": {
+    "@codspeed/tinybench-plugin": "^6.1.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.9.0",
     "@types/sax": "^1.2.7",
@@ -50,6 +52,7 @@
     "nyc": "^18.0.0",
     "prettier": "^3.9.10",
     "sinon": "^22.1.0",
+    "tinybench": "^6.2.5",
     "ts-node": "^10.9.2",
     "typescript": "^5.6.3"
   },

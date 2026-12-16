@@ -8,6 +8,7 @@ Reads segments from a [m3u8 playlist][1] or [DASH MPD file][2] into a consumable
 [![npm](https://img.shields.io/npm/v/m3u8stream)](https://www.npmjs.com/package/m3u8stream)
 [![Node.js CI](https://github.com/fent/node-m3u8stream/actions/workflows/nodejs.yml/badge.svg)](https://github.com/fent/node-m3u8stream/actions/workflows/nodejs.yml)
 [![codecov](https://codecov.io/gh/fent/node-m3u8stream/branch/master/graph/badge.svg)](https://codecov.io/gh/fent/node-m3u8stream)
+[![CodSpeed Badge](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/fent/node-m3u8stream)
 
 # Usage
 

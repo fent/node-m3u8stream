@@ -60,6 +60,10 @@ interface PeriodInfo {
 const isAbsolute = (url: string): boolean =>
   /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url);
 
+// Matches a plain relative path/query with no scheme, leading slash, or dot segments.
+const SIMPLE_REL_PATH_RE =
+  /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_~!$%&'()*+,;=@/?.-]+$/;
+
 const padTemplateValue = (val: string, width: number): string =>
   width ? val.padStart(width, '0') : val;
 
@@ -599,21 +603,16 @@ export default class DashMPDParser extends Writable implements Parser {
     const emitInit = (
       level: number,
       seq: number,
+      mediaURL: (target: string) => string,
       templateInitialization?: string,
     ): void => {
       const initialization = getInitialization(level);
-      const url = templateInitialization
-        ? resolveURI(
-            baseURLs.slice(0, level + 1),
-            compileTemplate(templateInitialization)(seq),
-          )
-        : resolveURI(
-            baseURLs.slice(0, level + 1),
-            initialization?.sourceURL || '',
-          );
       if (!templateInitialization && !initialization) {
         return;
       }
+      const url = templateInitialization
+        ? mediaURL(compileTemplate(templateInitialization)(seq))
+        : mediaURL(initialization?.sourceURL || '');
       const item: Item = {
         url,
         seq,
@@ -631,13 +630,18 @@ export default class DashMPDParser extends Writable implements Parser {
       const template = getTemplate(level);
       const list = getList(level);
       const base = getBase(level);
-      const mediaURL = (target: string): string => resolveURI(bases, target);
+      const resolvedBase = bases.some(Boolean) ? resolveURI(bases, '') : '';
+      const canFastJoin = !resolvedBase || resolvedBase.endsWith('/');
+      const mediaURL = (target: string): string =>
+        canFastJoin && SIMPLE_REL_PATH_RE.test(target)
+          ? resolvedBase + target
+          : resolveURI(bases, target);
 
       if (template?.media) {
         const timescale = template.timescale ?? 1;
         const startNumber = template.startNumber ?? 1;
         let number = startNumber;
-        emitInit(level, number, template.initialization);
+        emitInit(level, number, mediaURL, template.initialization);
         const renderMedia = compileTemplate(template.media);
         const entries = getTimeline(level);
         if (entries?.length) {
@@ -679,7 +683,7 @@ export default class DashMPDParser extends Writable implements Parser {
       if (list?.segmentURLs.length) {
         const timescale = list.timescale ?? 1;
         let seq = list.startNumber ?? 1;
-        emitInit(level, seq);
+        emitInit(level, seq, mediaURL);
         const entries = getTimeline(level);
         const segments = entries
           ? expandTimeline(entries, timescale, list.presentationTimeOffset ?? 0)
@@ -704,7 +708,7 @@ export default class DashMPDParser extends Writable implements Parser {
       if (base) {
         const initialization = getInitialization(level);
         let seq = 1;
-        emitInit(level, seq);
+        emitInit(level, seq, mediaURL);
         let start: number | undefined;
         if (base.indexRange) {
           start = base.indexRange.end + 1;

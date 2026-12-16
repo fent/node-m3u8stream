@@ -418,20 +418,18 @@ export default class m3u8Parser extends Writable implements Parser {
     }
   }
 
-  _write(chunk: Buffer, encoding: string, callback: () => void): void {
-    let lines: string[] = chunk.toString('utf8').split('\n');
-    if (this._lastLine) {
-      lines[0] = this._lastLine + lines[0];
+  _write(chunk: Buffer, _encoding: string, callback: () => void): void {
+    const str = this._lastLine
+      ? this._lastLine + chunk.toString('utf8')
+      : chunk.toString('utf8');
+    let start = 0;
+    let idx: number;
+    while ((idx = str.indexOf('\n', start)) !== -1) {
+      if (this.destroyed) break;
+      this._parseLine(str.slice(start, idx));
+      start = idx + 1;
     }
-    lines.forEach((line: string, i: number) => {
-      if (this.destroyed) return;
-      if (i < lines.length - 1) {
-        this._parseLine(line);
-      } else {
-        // Save the last line in case it has been broken up.
-        this._lastLine = line;
-      }
-    });
+    this._lastLine = str.slice(start);
     callback();
   }
 }

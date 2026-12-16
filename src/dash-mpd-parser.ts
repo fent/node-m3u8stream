@@ -209,6 +209,7 @@ export default class DashMPDParser extends Writable implements Parser {
     periods: PeriodInfo[];
   } | null {
     const variants: Variant[] = [];
+    const seenIds = new Set<string>();
     let currentAdaptation: Record<string, string> = {};
     let isStatic = true;
     let publishTime: number | undefined;
@@ -246,7 +247,8 @@ export default class DashMPDParser extends Writable implements Parser {
         currentAdaptation = node.attributes as Record<string, string>;
       } else if (node.name === 'representation') {
         const id = node.attributes.id as string;
-        if (!variants.some((v) => v.id === id)) {
+        if (!seenIds.has(id)) {
+          seenIds.add(id);
           const widthStr = node.attributes.width || currentAdaptation.width;
           const heightStr = node.attributes.height || currentAdaptation.height;
           const bwStr =

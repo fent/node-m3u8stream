@@ -44,6 +44,9 @@ export const humanStr = (time: number | string): number => {
  * Parses a duration string in the form of "123.456S", returns milliseconds.
  */
 export const durationStr = (time: string): number => {
+  if (!time) {
+    return 0;
+  }
   let total = 0;
   const r = /(\d+(?:\.\d+)?)(S|M|H)?/g;
   let rs: RegExpExecArray | null;

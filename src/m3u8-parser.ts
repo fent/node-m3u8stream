@@ -2,6 +2,8 @@ import { Writable } from 'stream';
 import { Parser, KeyInfo, Item, Media, Variant } from './parser';
 
 const X_KEY_METHODS = ['NONE', 'AES-128', 'SAMPLE-AES'];
+const isAttrKeyChar = (c: number): boolean =>
+  (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 45;
 
 /**
  * A very simple m3u8 playlist file parser that detects tags and segments.
@@ -67,7 +69,7 @@ export default class m3u8Parser extends Writable implements Parser {
         i++;
       }
       const keyStart = i;
-      while (i < len && /[A-Z0-9-]/.test(value[i])) {
+      while (i < len && isAttrKeyChar(value.charCodeAt(i))) {
         i++;
       }
       if (i === keyStart || value[i] !== '=') {

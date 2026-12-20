@@ -34,7 +34,7 @@
     "bench": "node benchmark/bench.mjs"
   },
   "dependencies": {
-    "miniget": "^4.2.6",
+    "miniget": "^4.2.10",
     "sax": "^1.2.4"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import { Media, Variant, selectMedia, selectVariant } from '../dist/parser';
 
 describe('selectVariant', () => {

@@ -1,4 +1,4 @@
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import m3u8stream, { inspect, m3u8stream as namedM3u8Stream } from '..';
 
 describe('Exports', () => {

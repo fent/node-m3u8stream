@@ -1,4 +1,4 @@
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import m3u8stream from '../dist/index';
 
 interface SmokeCase {

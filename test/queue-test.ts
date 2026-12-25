@@ -1,5 +1,5 @@
 import { Queue, Callback } from '../dist/queue';
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import sinon from 'sinon';
 
 describe('Create a queue', () => {

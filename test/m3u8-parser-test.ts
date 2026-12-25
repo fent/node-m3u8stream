@@ -2,7 +2,7 @@ import m3u8Parser from '../dist/m3u8-parser';
 import { Item } from '../dist/parser';
 import fs from 'fs';
 import path from 'path';
-import assert from 'assert';
+import assert from 'node:assert/strict';
 
 describe('m3u8 parser', () => {
   describe('Parse segments from a simple playlist', () => {

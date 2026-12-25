@@ -2,7 +2,7 @@ import DashMPDParser from '../dist/dash-mpd-parser';
 import { Item } from '../dist/parser';
 import fs from 'fs';
 import path from 'path';
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import sinon from 'sinon';
 
 describe('dash MPD parser', () => {

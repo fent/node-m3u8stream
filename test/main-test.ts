@@ -2,7 +2,7 @@ import m3u8stream from '../dist/index';
 import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import { PassThrough } from 'stream';
 import nock from 'nock';
 import { spy, stub } from 'sinon';

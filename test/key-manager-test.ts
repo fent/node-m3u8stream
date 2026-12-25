@@ -1,4 +1,4 @@
-import assert from 'assert';
+import assert from 'node:assert/strict';
 import nock from 'nock';
 import KeyManager from '../dist/key-manager';
 
